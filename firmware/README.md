@@ -6,6 +6,7 @@ what to wire and what you should see in the Serial Monitor (115200 baud).
 
 | Folder | Tests | Needs library |
 |---|---|---|
+| `00_board_check` | board, cable, upload, no wires (onboard LED) | - |
 | `01_blink_leds` | board, cable, upload, 3 LEDs | - |
 | `02_pir` | motion sensor (occupied / empty only) | - |
 | `03_dht11` | temperature + humidity | DHT sensor library (Adafruit) |
