@@ -18,7 +18,8 @@ def _plan(conn, site, goal):
     from backend.assistant import step_tag
     steps = plan.get("steps", [])
     return {"by": plan.get("by", "rules"), "steps": steps, "tags": [step_tag(s) for s in steps],
-            "summary": plan.get("summary", "")}
+            "summary": plan.get("summary", ""),
+            "notes": (plan.get("intent") or {}).get("notes", [])}
 
 
 def _history(conn, site: str, points: int = 60) -> list[dict]:
