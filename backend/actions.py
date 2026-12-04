@@ -188,15 +188,20 @@ def set_goal(conn, site: str, text: str, bill_target_jd: float | None) -> dict:
     text = text.strip()
     if not text:
         raise ActionError("اكتب الهدف.")
-    percent = None
+    percent = saving_jd = None
     if bill_target_jd is None:
-        from backend.assistant import read_goal, read_goal_percent   # "تحت ٢٥ دينار" -> 25, "وفّر ٢٠٪" -> 20
+        # "تحت ٢٥ دينار" -> 25, "وفّر ٢٠٪" -> 20, "وفّر ١٠ دنانير" -> save 10
+        from backend.assistant import read_goal, read_goal_percent, read_saving_jd
         bill_target_jd = read_goal(text)
         percent = read_goal_percent(text)
+        saving_jd = read_saving_jd(text)
         projected = projected_bill(conn, site)
         if bill_target_jd is None and percent and projected:
             # "save 20%" becomes a bill target: this month's projected bill minus 20%.
             bill_target_jd = max(1.0, round(projected * (1 - percent / 100), 1))
+        elif bill_target_jd is None and saving_jd and projected:
+            # "save 10 JD" becomes a bill target: this month's projected bill minus 10 JD.
+            bill_target_jd = max(1.0, round(projected - saving_jd, 1))
     conn.execute("UPDATE goals SET active=0 WHERE site=?", (site,))
     conn.execute("INSERT INTO goals (site, created_ts, text, bill_target_jd, active) VALUES (?,?,?,?,1)",
                  (site, time.time(), text, bill_target_jd))
@@ -205,10 +210,12 @@ def set_goal(conn, site: str, text: str, bill_target_jd: float | None) -> dict:
     intent = goal_reader.understand(conn, site, text, bill_target_jd)
     steps = goal_reader.plan_steps(intent)
     summary = goal_reader.summary(intent)
-    if percent and bill_target_jd:
-        summary = (f"فهمت أنك تريد توفير {percent:g}٪: هدف فاتورة هذا الشهر "
+    if (percent or saving_jd) and bill_target_jd:
+        asked = f"{percent:g}٪" if percent else f"{saving_jd:g} دينار"
+        summary = (f"فهمت أنك تريد توفير {asked}: هدف فاتورة هذا الشهر "
                    f"{bill_target_jd:g} دينار بدل {projected_bill(conn, site):.1f}. "
                    "هذا هدف، أما التوفير الفعلي فنحسبه من العدّاد فقط.")
+        summary = " ".join([summary, *intent["notes"]])
     db.set_state(conn, f"plan:{site}", {
         "goal_id": goal["id"], "by": "rules", "steps": steps, "summary": summary,
         "intent": intent,
