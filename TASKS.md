@@ -69,6 +69,20 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [x] CO2 grid emission factor for Jordan: 0.516 kg/kWh, IFI dataset v2.0 (UNFCCC), in `config/tariff.json`
 - [ ] One week of real measurements for the problem statement
 
+## Phase 2 submission (due 15.12, 23:59 Amman)
+- [x] Read the Phase 2 guide; requirements and gap list in project files `phase2/requirements_ar.md`
+- [x] README in the shape the guide asks for: requirements, run steps, ready test inputs, recommended first case
+- [x] Unexpected goal inputs: no invented bill targets, honest notes on the dashboard (`tests/test_goal_inputs.py`)
+- [x] Simulator meter start scales with the day of the month (projected bill looked like 390 JD early in the month)
+- [x] Technical description, 2 pages (`docs/phase2/technical_description_ar.pdf`); team name still blank
+- [x] Data source statement (`docs/phase2/data_statement_ar.md`)
+- [x] Video script (`docs/phase2/video_script_ar.md`)
+- [ ] Make `main` the default branch on GitHub (team: Settings > General > Default branch)
+- [ ] Put an API key on Render so the LLM planner runs for real
+- [ ] A team member who did not build it runs it from the README only
+- [ ] Record the video (under 10 minutes) and upload it
+- [ ] Fill the submission form (leader email + access code)
+
 ## Phase B: hardware at low voltage (when the kit arrives)
 - [ ] Blink LED, then PIR, DHT11, LDR, buttons, buzzer, LCD
 - [ ] Relay test with NO mains attached (check active-LOW)

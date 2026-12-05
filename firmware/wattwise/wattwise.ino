@@ -30,6 +30,9 @@
 #define PIR_PIN 27
 #define DHT_PIN 4
 #define LDR_PIN 34
+// On our LDR module the raw number goes UP when it gets darker (tested on the real kit).
+// The backend expects "bigger = brighter", so we flip it. Set to false if your module is the other way.
+#define LDR_DARK_IS_HIGH true
 #define DOOR_PIN 32   // SIMULATED door contact (push button)
 #define ESTOP_PIN 33
 #define BUZZER_PIN 23
@@ -119,7 +122,8 @@ bool sendReading(bool estopPressed) {
   room["room_id"] = ROOM;
   if (!isnan(tempC)) room["temp_c"] = tempC;
   if (!isnan(humidity)) room["humidity"] = humidity;
-  room["light"] = analogRead(LDR_PIN);
+  int rawLight = analogRead(LDR_PIN);                        // 0..4095
+  room["light"] = LDR_DARK_IS_HIGH ? 4095 - rawLight : rawLight; // bigger = brighter
   room["occupied"] = millis() - lastMotion < PIR_HOLD_MS;   // only occupied / empty, nothing else
   room["window_open"] = digitalRead(DOOR_PIN) == LOW;        // SIMULATED door contact
 

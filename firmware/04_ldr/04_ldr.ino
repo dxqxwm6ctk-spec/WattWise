@@ -12,6 +12,8 @@ void setup() {
 }
 
 void loop() {
-  Serial.printf("light raw = %d\n", analogRead(LDR_PIN));
+  int raw = analogRead(LDR_PIN);   // on our module: bigger = darker
+  int light = 4095 - raw;          // flipped: bigger = brighter (what the backend expects)
+  Serial.printf("raw = %d   light = %d\n", raw, light);
   delay(500);
 }

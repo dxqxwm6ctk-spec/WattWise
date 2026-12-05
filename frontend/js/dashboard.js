@@ -149,7 +149,10 @@ function planBox() {
   const by = p.by === 'llm' ? 'من النموذج، ويراجعها حارس السياسات' : 'من القواعد';
   const tag = i => (p.tags || [])[i] === 'T1'
     ? '<span class="tag ok">بموافقتك</span>' : '<span class="tag auto">تلقائي</span>';
-  return `<details class="plan" id="plan-details"${ui.planOpen ? ' open' : ''}>
+  // Odd input (a question, an order, a forbidden device, an impossible %): say it where it is seen.
+  const notes = (p.notes || []).length
+    ? `<div class="plan-sum" role="note">${p.notes.map(esc).join('<br>')}</div>` : '';
+  return `${notes}<details class="plan" id="plan-details"${ui.planOpen ? ' open' : ''}>
       <summary class="plan-head"><span>خطة الوكيل لهذا الهدف (${p.steps.length} خطوات)</span><span>${by}</span></summary>
       ${p.summary ? `<div class="plan-sum">${esc(p.summary)}</div>` : ''}
       ${p.steps.map((x, i) => `<div class="plan-step">${tag(i)}<span>${esc(x)}</span></div>`).join('')}
