@@ -17,3 +17,6 @@ is different, change the `#define` at the top of the sketch, not the wire.
 | Buzzer | GPIO23 |
 | LED green / yellow / red (each with 220 ohm) | GPIO18 / GPIO19 / GPIO5 |
 | LCD 1602 I2C SDA / SCL | GPIO21 / GPIO22 |
+
+## Verified on the real hardware
+- 2-channel relay module (Tongling JQC-3FF-S-Z, 10A 250VAC, JD-VCC jumper on): **active-LOW** (relay LED on when IN = LOW). Keep `RELAY_ACTIVE_LOW true`.
