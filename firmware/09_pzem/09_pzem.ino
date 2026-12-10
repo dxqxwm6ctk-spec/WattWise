@@ -1,13 +1,16 @@
-// Test 9: PZEM-004T v3.0 energy meter, LOW-VOLTAGE side only.
+// Test 9: PZEM-004T energy meter, LOW-VOLTAGE side only.
+// Our module: PZEM-004T-100A (V4.0) with the ring current transformer. Same library and protocol.
 // Library: "PZEM004Tv30" by Jakub Mandula (search "PZEM-004T" in the Library Manager).
 //
 // IMPORTANT: the PZEM measures only when its other side is wired to 220 V. That side is wired
 // by the electrician inside the closed box. Without it, this test only checks the
 // communication: you will see "no answer" or NaN values until mains is connected. That is normal.
 //
-// Wiring (TTL side, 4 pins):  5V -> VIN,  GND -> GND,
-//   PZEM RX <- GPIO17 (direct),
-//   PZEM TX -> 1k resistor -> GPIO16, and a 2k resistor from GPIO16 to GND (5V becomes ~3.3V).
+// Wiring (TTL side, 4 pins). V4.0 is printed "VCC=3.3-5.0V", so we power it from 3.3V and
+// its TX is then 3.3V too: NO resistor divider needed.
+//   PZEM VCC -> 3V3,  PZEM GND -> GND,
+//   PZEM TX  -> GPIO16 (RX2),  PZEM RX <- GPIO17 (TX2).
+// (Older v3.0 boards powered from 5V need a 1k/2k divider on PZEM TX -> GPIO16.)
 //
 // Expected with mains and a load on: voltage ~230 V, power in W, and the power factor PF.
 // PF ~1.00 for a normal lamp or heater, lower (e.g. 0.6-0.9) for a fan. WattWise uses PF to tell them apart.
