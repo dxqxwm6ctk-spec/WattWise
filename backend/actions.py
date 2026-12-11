@@ -505,14 +505,21 @@ def finish_learning_if_ready(conn, site: str) -> None:
     db.set_state(conn, f"learn:{site}", s)
 
 
-def add_device(conn, site: str, room: str, name: str, kind: str, allow: bool) -> dict:
+def add_device(conn, site: str, room: str, name: str, kind: str, allow: bool,
+               access: str | None = None, max_min: int | None = None) -> dict:
     s = db.get_state(conn, f"learn:{site}")
     if not s or s["status"] != "done" or s["kind"] != kind:
         raise ActionError("يجب قياس بصمة الجهاز أولًا.")
     if not db.one(conn.execute("SELECT 1 AS x FROM rooms WHERE site=? AND id=?", (site, room))):
         raise ActionError("الغرفة غير معروفة.")
+    if access not in (None, "approval", "manual", "protected"):
+        raise ActionError("اختر ما المسموح للوكيل: بموافقتك، أو يدوي فقط، أو محمي.")
     tier = KIND_TIERS.get(kind, "T1")
+    if access == "protected":
+        tier = "T2"   # the human asked for it: never switched by anyone, like a fridge
     sensitive = kind == "router"
+    if access is not None:
+        allow = access == "approval"
     allow = bool(allow) and tier == "T1" and not sensitive
     conn.execute(
         "INSERT INTO devices (site, id, name, room, kind, rated_w, tier, sensitive, allow, is_on, normal_on, "
@@ -521,6 +528,8 @@ def add_device(conn, site: str, room: str, name: str, kind: str, allow: bool) ->
          int(allow), 1, 1, 24 if kind == "ac" else None, s["learned_w"], 1, s.get("learned_pf"), 1),
     )
     db.set_state(conn, f"learn:{site}", None)
+    if kind == "pump" and max_min:
+        db.set_state(conn, f"pump:{site}:{s['device_id']}", {"max_min": int(max_min)})
     access = "T2 محمي" if tier == "T2" else ("T1 بالقائمة المسموحة" if allow else "تحكم يدوي فقط")
     room_name = db.one(conn.execute("SELECT name FROM rooms WHERE site=? AND id=?", (site, room)))["name"]
     db.audit(conn, site, "T0", "human", "device_added",

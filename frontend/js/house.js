@@ -11,7 +11,7 @@
  * Works offline: no internet, no external library. Served by our own backend.
  */
 
-import { createHouse } from './house3d.js';
+import { createHouse } from './house3d.js?v=2';
 
 const { esc, fmt } = WW;
 const $ = id => document.getElementById(id);
@@ -24,6 +24,7 @@ const ui = {
   view: localGet('ww-house-view3') || 'iso',
   tourFocus: null,                   // the tour step the camera last flew to
   room: null, device: null,
+  add: null,                         // the add-device panel state, or null when closed
   tour: null,                        // index of the tour step, or null
   busy: false,
 };
@@ -62,10 +63,13 @@ const ICON = {
   pc: `<rect x="5" y="6" width="38" height="24" rx="3" class="body"/><rect x="8" y="9" width="32" height="18" class="screen"/>
        <path d="M18 40h12M24 30v10" class="stand"/>`,
   other: `<rect x="14" y="14" width="20" height="20" rx="5" class="body"/><path d="M20 8v6M28 8v6M24 34v8" class="stand"/>`,
+  pump: `<circle cx="18" cy="30" r="9" class="body"/><path d="M27 30h12M33 30V10h7M18 21v-9" class="stand"/>`,
+  ev: `<rect x="12" y="6" width="18" height="32" rx="3" class="body"/><path d="M22 14l-4 8h6l-4 8M30 16h4a3 3 0 0 1 3 3v12" class="stand"/>`,
 };
 const icon = kind => `<svg viewBox="0 0 48 48" class="ico k-${esc(kind)}" aria-hidden="true">${ICON[kind] || ICON.other}</svg>`;
 const KIND_AR = { ac: 'مكيّف', fan: 'مروحة', light: 'إنارة', heater: 'سخّان', tv: 'تلفزيون', washer: 'غسالة', fridge: 'ثلاجة',
-  fire_alarm: 'إنذار حريق', emergency_light: 'إنارة طوارئ', router: 'راوتر', pc: 'كمبيوتر', other: 'جهاز' };
+  fire_alarm: 'إنذار حريق', emergency_light: 'إنارة طوارئ', router: 'راوتر', pc: 'كمبيوتر', other: 'جهاز',
+  pump: 'مضخة ماء', ev: 'شاحن سيارة' };
 
 // ---------- labels over the 3D scene ----------
 function buildPins() {
@@ -150,6 +154,14 @@ function update() {
     const locked = d.tier === 'T2';
     c.classList.toggle('on', d.is_on); c.classList.toggle('off', !d.is_on && !locked); c.classList.toggle('pend', pend === d.id); c.classList.toggle('sel', ui.device === d.id);
     c.classList.toggle('agent-off', d.agent_off > 0); c.classList.toggle('locked', locked);
+    // The water pump shows how long it has been running (red when longer than usual).
+    const pp = d.kind === 'pump' && d.is_on && (st.pumps || []).find(x => x.id === d.id);
+    c.classList.toggle('pend', pend === d.id || !!(pp && pp.over));
+    if (pp && pp.running_min != null) {
+      c.querySelector('.chip-w').textContent = `${Math.floor(pp.running_min)}:${String(Math.floor((pp.running_min % 1) * 60)).padStart(2, '0')}`;
+      c.querySelector('.chip-badge').textContent = pp.over ? '⏱' : '';
+      continue;
+    }
     c.querySelector('.chip-w').textContent = d.kind === 'ev' && st.ev && st.ev.charging ? `${fmt(st.ev.power_w / 1000, 1)} kW`
       : d.is_on ? (d.est_w >= 1000 ? `${fmt(d.est_w / 1000, 1)} kW` : `${d.est_w} W`) : (locked ? '' : 'مطفأ');
     c.querySelector('.chip-badge').textContent = locked ? '🔒' : !d.allow ? '⚠' : d.agent_off === 2 ? '✓' : d.agent_off === 1 ? '…' : '';
@@ -163,6 +175,7 @@ function update() {
   renderRoom();
   renderPrint();
   if (ui.tour !== null) renderTour();
+  if (ui.add) renderAdd();
 }
 
 // The car in the driveway: battery, power, time to the target.
@@ -204,7 +217,7 @@ const PIPE_TOUR = [1, 2, 2, 3, 4, 5, 6];   // which tour step explains each goal
 function renderPipe() {
   const steps = WW.goalSteps(st);
   WW.render($('pipe'), steps.map((s, i) => `
-    <button class="pipe-s s-${s.tag ? (s.tag === 'تم' ? 'done' : s.color === '#E8553F' ? 'halt' : 'act') : 'todo'}" data-act="tour-go" data-step="${PIPE_TOUR[i]}">
+    <button class="pipe-s s-${s.tag ? (s.tag === 'تم' ? 'done' : s.color === '#FF9C8A' ? 'halt' : 'act') : 'todo'}" data-act="tour-go" data-step="${PIPE_TOUR[i]}">
       <span class="pn mono">${s.n}</span><span class="pl">${esc(s.label)}</span>${s.tag ? `<span class="pt">${esc(s.tag)}</span>` : ''}
     </button>`).join('<span class="pipe-arrow">‹</span>'));
 }
@@ -268,6 +281,7 @@ function renderRoom() {
     ${conf ? `<div class="confirm">«${esc(conf.name)}» جهاز حسّاس. هل تريد إطفاءه فعلًا؟
       <div class="ap-btns"><button class="btn-amber" data-act="confirm-off" data-id="${esc(conf.id)}">أطفئه</button><button class="btn-ghost" data-act="confirm-cancel">لا</button></div></div>` : ''}
     <div class="dvs">${list || '<div class="note">لا توجد أجهزة في هذه الغرفة.</div>'}</div>
+    <button class="tb" style="justify-content:center;height:44px" data-act="add-here" data-id="${esc(room.id)}">+ إضافة جهاز في ${esc(room.name)}</button>
     <div class="note">أنت صاحب البيت: ضغطتك هي الموافقة، وتُسجَّل في سجل القرارات. أما الوكيل فلا يُطفئ شيئًا إلا بعد موافقتك.</div>`);
 }
 
@@ -401,6 +415,74 @@ function closeTour() {
   document.querySelectorAll('.spot').forEach(e => e.classList.remove('spot'));
 }
 
+// ---------- add a device from the house ----------
+// 1) what is it (type grid + its own name) and in which room
+// 2) how WattWise gets to know it: learn its step from the main meter, or a smart plug
+// 3) what the agent may do with it. Then it appears in the 3D house and on the dashboard.
+const ADD_KINDS = [['ac', 'مكيّف'], ['light', 'مصباح'], ['fan', 'مروحة'], ['heater', 'سخّان ماء'], ['tv', 'تلفاز'], ['washer', 'غسّالة'],
+  ['pc', 'حاسوب'], ['router', 'راوتر'], ['fridge', 'ثلاجة'], ['pump', 'مضخة ماء'], ['ev', 'شاحن سيارة'], ['other', 'غير ذلك']];
+const LOCKED_KINDS = ['fridge'];
+function openAdd(roomId) {
+  ui.add = { step: 1, kind: null, name: '', room: roomId || ui.room || (st.rooms[0] && st.rooms[0].id), via: 'meter', access: 'approval', max: 25, busy: false };
+  renderAdd();
+}
+function closeAdd(cancelLearning) {
+  if (cancelLearning && st && st.learn) WW.api('DELETE', `/api/sites/${WW.site}/learn`).catch(() => {});
+  ui.add = null; renderAdd();
+}
+function renderAdd() {
+  const el = $('addp'), a = ui.add;
+  el.hidden = !a; el.classList.toggle('open', !!a);
+  if (!a) return;
+  const typing = document.activeElement && document.activeElement.id === 'add-name';
+  const steps = [1, 2, 3].map(i => `<span class="${i <= a.step ? 'on' : ''}"></span>`).join('');
+  const head = `<div class="add-h"><h2>إضافة جهاز</h2><button class="add-x" data-act="add-close" aria-label="إغلاق">✕</button></div><div class="add-steps">${steps}</div>`;
+  let body = '';
+  if (a.step === 1) {
+    const grid = ADD_KINDS.map(([k, l]) => `<button class="kind${a.kind === k ? ' sel' : ''}" data-act="add-kind" data-k="${k}" aria-pressed="${a.kind === k}">
+        ${icon(k)}${l}${LOCKED_KINDS.includes(k) ? '<span class="lock" aria-label="محمي">🔒</span>' : ''}</button>`).join('');
+    const rooms = st.rooms.map(r => `<button class="rp${a.room === r.id ? ' sel' : ''}" data-act="add-room" data-id="${esc(r.id)}">${esc(r.name)}</button>`).join('');
+    body = `<p class="add-q">١ · ما هو الجهاز؟</p><div class="kinds">${grid}</div>
+      <div><label class="add-lbl" for="add-name">اسمه (اختياري)</label>
+        <input class="add-f" id="add-name" maxlength="60" placeholder="${a.kind === 'pump' ? 'مثلًا: مضخة خزان السطح' : 'مثلًا: مكيّف المكتب'}" value="${esc(a.name)}"></div>
+      <div><span class="add-lbl">الغرفة</span><div class="rooms-pick">${rooms}</div></div>
+      <button class="add-go" data-act="add-next" ${a.kind && a.room ? '' : 'disabled'}>التالي</button>`;
+  } else if (a.step === 2) {
+    const L = st.learn;
+    const price = (st.bill && st.bill.price_jod_per_kwh) || 0;
+    let live = '';
+    if (a.via === 'meter') {
+      if (!L) live = `<button class="add-go acc" data-act="add-learn">${a.busy ? '…' : 'ابدأ: سأشغّل الجهاز الآن'}</button>`;
+      else if (L.status === 'measuring') live = `<div class="meterbox"><span><span class="spin-dot"></span> أراقب العدّاد… شغّل الجهاز الآن</span>
+          <span>العدّاد الآن <span class="big mono" dir="ltr">${fmt(st.meter.power_w, 0)} W</span></span></div>`;
+      else live = `<div class="learned"><b>تعلّمتُه ✓</b>
+          <p><span class="mono" dir="ltr">≈ ${L.learned_w} W ≈ ${fmt(L.learned_w / 1000 * price, 2)} JD</span>/ساعة</p>
+          <small>تقديري من القفزة على العدّاد${L.learned_pf != null ? ` · PF <span class="mono" dir="ltr">${fmt(L.learned_pf, 2)}</span>` : ''}</small></div>`;
+    }
+    body = `<p class="add-q">٢ · كيف أتعرّف عليه؟</p>
+      <button class="opt${a.via === 'meter' ? ' sel' : ''}" data-act="add-via" data-v="meter"><i></i><div><b>أتعلّمه من العدّاد</b><span>شغّل الجهاز، وأنا أقيس القفزة بالواط على العدّاد الرئيسي.</span></div></button>
+      <button class="opt${a.via === 'plug' ? ' sel' : ''}" data-act="add-via" data-v="plug"><i></i><div><b>عبر قابس ذكي (Wi-Fi)</b><span>أقيسه مباشرة وأستطيع فصله بعد موافقتك.</span></div></button>
+      ${a.via === 'plug' ? `<a class="add-go acc" style="display:grid;place-items:center;text-decoration:none" href="app.html?site=${encodeURIComponent(WW.site)}&open=plug" target="_blank" rel="noopener">افتح معالج القابس الذكي</a>
+        <span class="note">معالج القابس على صفحة الهاتف: يبحث عن القابس على الشبكة ويضيف الجهاز.</span>` : live}
+      <button class="add-go" data-act="add-next" ${a.via === 'meter' && L && L.status === 'done' ? '' : 'disabled'}>التالي</button>
+      <button class="add-back" data-act="add-back">→ رجوع</button>`;
+  } else {
+    const locked = LOCKED_KINDS.includes(a.kind);
+    if (locked) a.access = 'protected';
+    const o = (k, t, d) => `<button class="opt${a.access === k ? ' sel' : ''}" data-act="add-access" data-v="${k}" ${locked && k !== 'protected' ? 'disabled' : ''}><i></i><div><b>${t}</b><span>${d}</span></div></button>`;
+    body = `<p class="add-q">٣ · ماذا يُسمح للوكيل أن يفعل؟</p>
+      ${o('approval', 'أقترح إطفاءه، وأنتظر موافقتك', 'مثلًا حين يعمل في غرفة فارغة أو أطول من المعتاد.')}
+      ${o('manual', 'يدوي فقط', 'أراقبه وأنبّهك، ولا أقترح أي إجراء.')}
+      ${o('protected', 'محمي، لا يُطفأ أبدًا 🔒', 'يُضاف إلى قواعد حارس السياسات، مثل الثلاجة.')}
+      ${a.kind === 'pump' ? `<div><label class="add-lbl" for="add-max">نبّهني إذا عملت المضخة أكثر من</label>
+        <div style="display:flex;align-items:center;gap:10px"><input class="add-f mono" id="add-max" type="number" min="5" max="60" value="${esc(a.max)}" style="width:96px;text-align:center"><span>دقيقة متواصلة</span></div></div>` : ''}
+      <button class="add-go acc" data-act="add-save">${a.busy ? '…' : 'أضِف الجهاز'}</button>
+      <button class="add-back" data-act="add-back">→ رجوع</button>`;
+  }
+  if (typing) return;   // do not redraw under the cursor
+  WW.render(el, head + body);
+}
+
 // ---------- actions ----------
 async function act(fn, ok) {
   if (ui.busy) return;
@@ -434,9 +516,43 @@ WW.onAction({
   'tour-next': () => { ui.tour = Math.min(TOUR.length - 1, ui.tour + 1); update(); },
   'tour-prev': () => { ui.tour = Math.max(0, ui.tour - 1); update(); },
   'tour-close': () => closeTour(),
+  estop: () => act(() => WW.post('/estop'), 'أُوقف الوكيل، وعادت الأجهزة لوضعها الطبيعي.'),
+  'add-open': () => openAdd(),
+  'add-here': d => openAdd(d.id),
+  'add-close': () => closeAdd(true),
+  'add-kind': d => { ui.add.kind = d.k; renderAdd(); },
+  'add-room': d => { ui.add.room = d.id; renderAdd(); },
+  'add-next': () => { ui.add.step = Math.min(3, ui.add.step + 1); renderAdd(); },
+  'add-back': () => { ui.add.step = Math.max(1, ui.add.step - 1); renderAdd(); },
+  'add-via': d => { ui.add.via = d.v; renderAdd(); },
+  'add-access': d => { ui.add.access = d.v; renderAdd(); },
+  'add-learn': async () => {
+    ui.add.busy = true; renderAdd();
+    try { await WW.post('/learn', { kind: ui.add.kind }); await refresh(); } catch (e) { toast(e.message); }
+    ui.add.busy = false; renderAdd();
+  },
+  'add-save': async () => {
+    const a = ui.add, kindName = (ADD_KINDS.find(k => k[0] === a.kind) || [])[1] || 'جهاز';
+    a.busy = true; renderAdd();
+    try {
+      const d = await WW.post('/devices', { kind: a.kind, room: a.room, name: a.name.trim() || kindName, access: a.access,
+        max_min: a.kind === 'pump' ? Number(a.max) || null : null });
+      closeAdd(false);
+      ui.room = d.room; ui.device = d.id;
+      await refresh();
+      if (scene3d) scene3d.focusRoom(d.room);
+      toast(`أُضيف «${d.name}». يظهر الآن في البيت ولوحة التحكم.`);
+    } catch (e) { toast(e.message); a.busy = false; renderAdd(); }
+  },
   'tour-do': () => { const a = TOUR[ui.tour].action && TOUR[ui.tour].action(); if (a) return act(a.run, 'تم ✓'); },
 });
+document.addEventListener('input', ev => {
+  if (!ui.add) return;
+  if (ev.target.id === 'add-name') ui.add.name = ev.target.value;
+  if (ev.target.id === 'add-max') ui.add.max = ev.target.value;
+});
 document.addEventListener('keydown', ev => {
+  if (ui.add && ev.key === 'Escape') { closeAdd(true); return; }
   if (ui.tour === null) return;
   if (ev.key === 'Escape') closeTour();
   if (ev.key === 'ArrowLeft') { ui.tour = Math.min(TOUR.length - 1, ui.tour + 1); update(); }

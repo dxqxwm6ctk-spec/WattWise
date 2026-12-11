@@ -220,6 +220,8 @@ document.addEventListener('input', ev => {
 document.addEventListener('change', ev => {
   if (ev.target.id === 'plug-maxa' && ui.plugWiz) { ui.plugWiz.maxA = Number(ev.target.value); }
 });
+// The 3D house links here with ?open=plug to add a device through a smart plug.
+if (new URLSearchParams(location.search).get('open') === 'plug') setTimeout(() => openPlugWizard(), 600);
 window.addEventListener('message', ev => {
   if (ev.origin === location.origin && ev.data && ev.data.type === 'open-plug') openPlugWizard();
 });

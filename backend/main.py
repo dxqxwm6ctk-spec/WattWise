@@ -130,6 +130,10 @@ class NewDevice(BaseModel):
     room: str
     name: str = Field(default="", max_length=60)
     allow: bool = True
+    # What the agent may do with it: "approval" (suggest switching off, with the human's yes),
+    # "manual" (watch and warn only) or "protected" (never switched, like a fridge).
+    access: str | None = None
+    max_min: int | None = Field(default=None, ge=5, le=60)   # water pump: warn after this many minutes
 
 
 class PlugTarget(BaseModel):
@@ -356,7 +360,7 @@ def delete_learn(site: str):
 
 @app.post("/api/sites/{site}/devices")
 def post_device(site: str, body: NewDevice):
-    return _run(actions.add_device, site, body.room, body.name, body.kind, body.allow)
+    return _run(actions.add_device, site, body.room, body.name, body.kind, body.allow, body.access, body.max_min)
 
 
 # ---------- WiFi smart plugs (Shelly, TP-Link Tapo/Kasa, Tuya, Sonoff/Tasmota, simulated) ----------
