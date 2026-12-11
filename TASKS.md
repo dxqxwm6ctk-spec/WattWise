@@ -63,7 +63,7 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [x] Phase 3: smart water pump: roof room + 750 W pump in the home simulator, planner (water days + part of day -> one window per day, capped by max run time, weekly kWh/JD estimated), Policy Guard caps a pump window at 1 hour, "forgot the pump?" warning (usual time learned from past runs) on the dashboard and phone with a live timer, `alert_buzz` for the device buzzer (firmware beeps), "أطفئها؟" only asks, scenario «نسيان مضخة الخزان شغّالة», 14 tests in `tests/test_pump.py`
 - [ ] Try the pump warning buzzer on the real ESP32 (the lab has no pump; the field is sent to whichever device polls the site)
 - [x] Phase 4: 3D house: add-device panel (12 types incl. water pump, own name, room; learn the step from the meter or open the smart-plug wizard; access approval / manual / protected; pump warning time), new device appears at once with its power line; roof deck with tank + pump (water rises in the pipe, tank fills, running timer); page in the app palette with an emergency stop; 6 tests in `tests/test_add_device.py` (checked in Chrome, home / building / lab)
-- [ ] Phase 5: printable report in the new look, explain notes
+- [x] Phase 5: printable savings report in the new look (A4 print rules, measured saving first, honest data badge, CO₂ source), final check of all pages (no console errors) — 206 tests pass
 
 ## Bill photo analysis
 - [x] Bill photo -> Claude vision reads kWh, period, tiers, amount (structured JSON); code checks it against the tariff and the meter; photo never stored (tests with a fake model)
