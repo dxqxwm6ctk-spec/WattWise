@@ -57,6 +57,13 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [ ] Try one real smart plug (Shelly or Tuya) on the local Wi-Fi
 - [ ] Voice input inside the Flutter app (needs a speech package; the web pages already have the mic)
 
+## New look (redesign, branch `redesign/dashboard-new-look`)
+- [x] Phase 1: dashboard in the app palette: side menu, approval card as the hero (countdown ring), 3 key numbers, goal + 7-step line, rooms with switches, savings chart, phone layout with menu button (checked in Chrome at 1440 px and 390 px against the simulator; approve flow verified)
+- [ ] Phase 2: judges' stage screen, approval card states, empty / offline / emergency-stop states
+- [ ] Phase 3: smart water pump (schedule, max run time, "forgot the pump?" alert on web, phone and buzzer) + tests
+- [ ] Phase 4: 3D house: add-device panel, pump and tank
+- [ ] Phase 5: printable report in the new look, explain notes
+
 ## Bill photo analysis
 - [x] Bill photo -> Claude vision reads kWh, period, tiers, amount (structured JSON); code checks it against the tariff and the meter; photo never stored (tests with a fake model)
 - [x] Manual entry fallback (kWh, days, JOD) when there is no key, no internet, or the budget is spent

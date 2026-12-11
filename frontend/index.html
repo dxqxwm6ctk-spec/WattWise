@@ -3,76 +3,100 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WattWise · لوحة التحكم</title>
+<title>WattWise · الرئيسية</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/fonts.css">
-<link rel="stylesheet" href="css/dashboard.css?v=7">
-<link rel="stylesheet" href="css/schedule.css?v=1">
+<link rel="stylesheet" href="css/dashboard.css?v=8">
+<link rel="stylesheet" href="css/schedule.css?v=2">
 <script src="vendor/chart.umd.js"></script>
 </head>
 <body>
 <div class="app">
 
-  <!-- The agent column: goal, plan, the request that needs the user, decision log -->
-  <aside class="agent">
-    <div class="a-top">
-      <a class="brand" href="index.html">Watt<em>Wise</em></a>
-      <button class="btn btn-danger btn-sm" type="button" data-act="estop">إيقاف طوارئ</button>
+  <!-- Side menu: brand, site, where to go, emergency stop (always reachable) -->
+  <aside class="side">
+    <a class="brand" href="index.html" aria-label="WattWise">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M13 7.5 9 13.5h3l-1 5 4.5-6.5h-3z" fill="#A9A4F7" stroke-width="1.2"/></svg>
+      <span dir="ltr">WattWise</span>
+    </a>
+    <button class="nav-toggle" type="button" data-act="nav-toggle" aria-expanded="false" aria-controls="side-nav" aria-label="القائمة">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <nav class="sites" id="sites" aria-label="المكان"></nav>
+    <nav class="nav" id="side-nav" aria-label="القائمة">
+      <a href="#top" class="sel" data-nav="top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg>الرئيسية<span class="nav-badge" id="nav-badge"></span></a>
+      <a href="#devices" data-nav="devices"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>الغرف والأجهزة</a>
+      <a href="#savings-card" data-nav="savings-card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M8 15l4-4 3 3 5-6"/></svg>التوفير والفاتورة</a>
+      <a href="#more-sched" data-open="more-sched"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>الجداول</a>
+      <a href="#more-teach" data-open="more-teach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>تعريف الأجهزة</a>
+      <a href="#more-analyst" data-open="more-analyst"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>الفاتورة والتقارير</a>
+      <a href="#log-card" data-nav="log-card"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>سجلّ القرارات</a>
+      <hr>
+      <a href="house.html" id="nav-house"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>البيت ثلاثي الأبعاد</a>
+      <a href="stage.html" id="nav-stage"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>شاشة العرض للحكّام</a>
+      <button type="button" data-act="phone"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>معاينة الهاتف + QR</button>
+      <a href="#" id="nav-report" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l3 3v15H6z"/><path d="M9 12h6M9 16h6"/></svg>تقرير التوفير للطباعة</a>
+      <button type="button" data-act="reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6"/><path d="M5.5 15a7 7 0 1 0 1.6-7.4L4 10"/></svg>إعادة ضبط العرض</button>
+    </nav>
+    <div class="side-foot">
+      <div class="side-status" id="agent-status"></div>
+      <button class="btn btn-stop" type="button" data-act="estop">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>إيقاف طارئ</button>
     </div>
-    <div class="blk" id="goal"></div>
-    <div class="blk" id="approve"></div>
-    <div class="blk" id="plan"></div>
-    <div class="blk blk-last" id="log"></div>
   </aside>
 
-  <!-- The house: key numbers, floor plan with devices, savings chart, extra tools -->
-  <main class="main">
-    <div class="m-top">
-      <nav class="tabs" id="sites" aria-label="المكان"></nav>
-      <span class="m-status" id="agent-status"></span>
-      <details class="menu" id="menu">
-        <summary class="btn btn-quiet btn-sm">المزيد</summary>
-        <div class="menu-list" id="menu-list"></div>
-      </details>
-    </div>
+  <main class="main" id="top">
+    <div class="wrap">
+      <header class="head" id="head"></header>
 
-    <!-- Simulator controls: only shown when the data comes from the simulator -->
-    <section class="demo" id="demo" hidden></section>
+      <!-- Simulator controls: only shown when the data comes from the simulator -->
+      <section class="demo" id="demo" hidden></section>
 
-    <section class="nums" id="kpis"></section>
-    <div id="anomaly"></div>
+      <!-- The one thing that needs the user (or the agent's status), then alerts -->
+      <section id="approve" class="hero-zone" aria-live="polite"></section>
 
-    <section id="devices"></section>
+      <section class="nums" id="kpis"></section>
+      <div id="anomaly"></div>
 
-    <section class="box-line" id="savings-card">
-      <div class="sec-h">
-        <h2>اليوم: الفعلي مقابل المتوقع دون الوكيل <span class="hint" style="font-weight:400" id="chart-unit"></span></h2>
-        <div class="key">
-          <span><i class="k-line"></i>الفعلي</span>
-          <span><i class="k-dash"></i>دون الوكيل</span>
-          <span><i class="k-fill"></i>الموفَّر</span>
-          <span class="clock n" id="meter-clock"></span>
+      <!-- Goal + the agent's 7 steps + its plan -->
+      <section class="card goal-card">
+        <div id="goal"></div>
+        <div id="plan"></div>
+      </section>
+
+      <section class="card" id="devices"></section>
+
+      <section class="card" id="savings-card">
+        <div class="sec-h">
+          <h2>اليوم: مع الوكيل وبدونه <span class="hint" id="chart-unit"></span></h2>
+          <div class="key">
+            <span><i class="k-line"></i>الفعلي</span>
+            <span><i class="k-dash"></i>دون الوكيل</span>
+            <span><i class="k-fill"></i>الموفَّر</span>
+            <span class="clock n" id="meter-clock"></span>
+          </div>
         </div>
-      </div>
-      <div class="savings-grid">
-        <div class="chart-wrap"><canvas id="chart" data-keep></canvas></div>
-        <div id="bill"></div>
-      </div>
-    </section>
+        <div class="savings-grid">
+          <div class="chart-wrap"><canvas id="chart" data-keep></canvas></div>
+          <div id="bill"></div>
+        </div>
+      </section>
 
-    <!-- Extra tools: closed by default so the page stays short -->
-    <details class="box-line more" id="more-teach">
-      <summary><h2>تعريف الأجهزة</h2></summary>
-      <div id="teach"></div>
-    </details>
-    <details class="box-line more" id="more-sched">
-      <summary><h2>الجداول</h2></summary>
-      <div id="sched"></div>
-    </details>
-    <details class="box-line more" id="more-analyst">
-      <summary><h2>الفاتورة والتقارير</h2></summary>
-      <div id="analyst"></div>
-    </details>
+      <!-- Extra tools: closed by default so the page stays calm -->
+      <details class="card more" id="more-sched">
+        <summary><h2>الجداول</h2><span class="hint">مواعيد التشغيل والإطفاء، وسخّان الماء</span></summary>
+        <div id="sched"></div>
+      </details>
+      <details class="card more" id="more-teach">
+        <summary><h2>تعريف الأجهزة</h2><span class="hint">الوكيل يتعلّم أجهزة الغرفة من العدّاد</span></summary>
+        <div id="teach"></div>
+      </details>
+      <details class="card more" id="more-analyst">
+        <summary><h2>الفاتورة والتقارير</h2><span class="hint">لماذا الفاتورة هكذا؟ صورة الفاتورة، التقرير الأسبوعي</span></summary>
+        <div id="analyst"></div>
+      </details>
+
+      <section class="card" id="log-card"><div id="log"></div></section>
+    </div>
   </main>
 </div>
 
@@ -102,6 +126,6 @@
 <div class="toast" id="toast"></div>
 <script src="js/common.js?v=4"></script>
 <script src="js/schedule.js?v=1"></script>
-<script src="js/dashboard.js?v=8"></script>
+<script src="js/dashboard.js?v=9"></script>
 </body>
 </html>
