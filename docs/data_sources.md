@@ -12,6 +12,8 @@
 | Unlabeled devices for teach mode (`config/sites.json`, `sim.unlabeled`: watts and power factor) and the "stranger device" (60 W, pf 0.7) | `simulator/sim.py`, **synthetic**; the backend does not know them and must find them on the meter | in use |
 | Device guess table (watts and power-factor ranges per appliance type, `backend/nilm.py`) | typical values from appliance nameplates and common measurements; only a guess that the user confirms or corrects | in use |
 | Saved device fingerprints (name, room, watts, pf) | entered by the user in the chat, saved only after an explicit "yes"; no personal data | in use |
+| Typical watts and power factor per device type in the "add a device" list (`backend/catalog.py`) | common nameplate values, **a first guess only**; shown as "تقديرية" until a meter or smart plug measures it; never used for savings | in use |
+| Water pump usual run (`backend/pump.py`): 30 minutes until two real runs are measured; "too long" = 1.5 × usual (at least 20 min); pump schedule max 2 h | **assumptions** (labelled "تقدير" in the UI); after two runs the usual time is the median of the measured runs | in use |
 | Door / window contact | **simulated** (a push button on the device, a flag in the simulator) | in use |
 | Device nameplate watts (`config/sites.json`, `rated_w`) | typical values, used only as a first guess; replaced by the measured step on the meter | in use |
 | Household tariff tiers (`config/tariff.json`) | taken from the design, which cites the EMRC 2025 household tariff | **to verify against a real anonymized bill** |

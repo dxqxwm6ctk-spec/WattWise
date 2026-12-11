@@ -271,6 +271,65 @@ function deviceModel(kind) {
     g.add(at(box(0.32, 0.45, 0.14, m.white), 0, 1.05, 0));
     parts.ring = at(new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.012, 8, 24), new THREE.MeshStandardMaterial({ color: '#222', emissive: '#b8f04a', emissiveIntensity: 0 })), 0, 1.1, 0.072);
     g.add(parts.ring);
+  } else if (kind === 'pump') {
+    // Water pump (fills the roof tank): motor + pump body, a pipe up to a small tank.
+    height = 1.9;
+    const blue = new THREE.MeshStandardMaterial({ color: '#2f6fb0', roughness: 0.45, metalness: 0.3 });
+    g.add(at(box(0.7, 0.06, 0.36, m.dark), 0, 0.03, 0));
+    g.add(at(cyl(0.13, 0.13, 0.42, blue, 24), -0.08, 0.2, 0).rotateZ(Math.PI / 2));          // motor
+    g.add(at(cyl(0.16, 0.16, 0.14, m.steel, 24), 0.2, 0.2, 0).rotateZ(Math.PI / 2));          // pump head
+    const fanBox = new THREE.Group(); fanBox.position.set(-0.31, 0.2, 0); fanBox.rotation.y = Math.PI / 2;
+    const fan = new THREE.Group();
+    for (let i = 0; i < 4; i++) { const b = box(0.2, 0.035, 0.01, m.dark); b.rotation.z = i * Math.PI / 4; fan.add(b); }
+    fanBox.add(fan); g.add(fanBox); parts.spin = fan;                                           // cooling fan spins
+    g.add(at(cyl(0.035, 0.035, 1.35, m.steel, 12), 0.2, 0.95, 0));                              // pipe up
+    g.add(at(cyl(0.035, 0.035, 0.25, m.steel, 12), 0.2, 1.62, 0.11).rotateX(Math.PI / 2));
+    const tank = at(cyl(0.22, 0.22, 0.38, new THREE.MeshStandardMaterial({ color: '#e8e2d2', roughness: 0.6 }), 28), 0.2, 1.62, 0.42);
+    g.add(tank);
+    const water = new THREE.Group();
+    const wm = new THREE.MeshBasicMaterial({ color: '#6fc3ff', transparent: true, opacity: 0, depthWrite: false });
+    for (let i = 0; i < 7; i++) {
+      const p = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), wm.clone());
+      p.userData.seed = i / 7; water.add(p);
+    }
+    g.add(water); parts.water = water;
+  } else if (kind === 'dishwasher' || kind === 'microwave' || kind === 'oven') {
+    const big = kind !== 'microwave';
+    height = big ? 0.95 : 1.15;
+    if (!big) g.add(at(box(0.7, 0.75, 0.45, m.woodLight), 0, 0.375, 0));                        // small table
+    const y0 = big ? 0 : 0.75, h = big ? 0.85 : 0.3, w = big ? 0.6 : 0.5;
+    g.add(at(box(w, h, 0.55, kind === 'oven' ? m.dark : m.white), 0, y0 + h / 2, 0));
+    if (kind !== 'dishwasher') {
+      parts.screen = at(new THREE.Mesh(new THREE.PlaneGeometry(w * 0.6, h * 0.55),
+        new THREE.MeshStandardMaterial({ color: '#100a05', emissive: '#ff9a3c', emissiveIntensity: 0 })), -w * 0.12, y0 + h / 2, 0.278);
+      g.add(parts.screen);
+    } else {
+      g.add(at(box(w * 0.9, 0.04, 0.02, m.steel), 0, y0 + h - 0.08, 0.28));
+      parts.led = at(new THREE.Mesh(new THREE.SphereGeometry(0.015), new THREE.MeshBasicMaterial({ color: '#333' })), w * 0.35, y0 + h - 0.08, 0.29);
+      g.add(parts.led);
+    }
+  } else if (kind === 'kettle' || kind === 'iron') {
+    height = 1.15;
+    g.add(at(box(0.6, 0.75, 0.4, m.woodLight), 0, 0.375, 0));
+    if (kind === 'kettle') g.add(at(cyl(0.08, 0.1, 0.2, m.steel, 20), 0, 0.85, 0));
+    else g.add(at(box(0.22, 0.08, 0.1, m.dark), 0, 0.79, 0));
+    const heat = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 0.14), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false }));
+      p.userData.seed = Math.random(); p.userData.x = (Math.random() - 0.5) * 0.12; heat.add(p);
+    }
+    g.add(heat); parts.heat = heat; parts.heatY = 0.95;
+  } else if (kind === 'space_heater') {
+    height = 0.75;
+    g.add(at(box(0.55, 0.5, 0.18, m.white), 0, 0.3, 0));
+    parts.ring = at(box(0.45, 0.3, 0.01, new THREE.MeshStandardMaterial({ color: '#552', emissive: '#ff5a1f', emissiveIntensity: 0 })), 0, 0.32, 0.095);
+    g.add(parts.ring);
+  } else if (kind === 'water_cooler') {
+    height = 1.45;
+    g.add(at(box(0.34, 0.95, 0.34, m.white), 0, 0.475, 0));
+    g.add(at(cyl(0.13, 0.13, 0.4, M.glass, 20), 0, 1.15, 0));
+    parts.led = at(new THREE.Mesh(new THREE.SphereGeometry(0.015), new THREE.MeshBasicMaterial({ color: '#333' })), 0.1, 0.8, 0.175);
+    g.add(parts.led);
   } else {
     height = 0.5;
     g.add(at(box(0.3, 0.12, 0.2, m.dark), 0, 0.06, 0));
@@ -630,9 +689,14 @@ export function createHouse(container, handlers) {
         p.material.opacity = on ? 0.55 * Math.sin(k * Math.PI) : Math.max(0, p.material.opacity - dt);
       });
       if (P.led) P.led.material.color.set(on ? '#7cff6b' : '#333');
+      if (P.water) P.water.children.forEach(p => {
+        const k = (t * 0.7 + p.userData.seed) % 1;          // water climbs the pipe to the tank
+        p.position.set(0.2, 0.3 + k * 1.32, 0);
+        p.material.opacity = on ? 0.9 * Math.sin(k * Math.PI) : Math.max(0, p.material.opacity - dt);
+      });
       if (P.heat) P.heat.children.forEach(p => {
         const k = (t * 0.5 + p.userData.seed) % 1;
-        p.position.set(p.userData.x, 1.5 + k * 0.6, 0);
+        p.position.set(p.userData.x, (P.heatY || 1.5) + k * 0.6, 0);
         p.material.opacity = on ? 0.6 * Math.sin(k * Math.PI) : 0;
         p.quaternion.copy(camera.quaternion);
       });

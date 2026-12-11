@@ -11,8 +11,8 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import (actions, agent, alerts, assistant, bill_reader, config, connectivity, db, discovery, plugs, report,
-                     schedules, smartplugs, state, teach)
+from backend import (actions, agent, alerts, assistant, bill_reader, catalog, config, connectivity, db, discovery, plugs,
+                     pump, report, schedules, smartplugs, state, teach)
 from backend.plugs import scan as plug_scan
 
 
@@ -130,6 +130,20 @@ class NewDevice(BaseModel):
     room: str
     name: str = Field(default="", max_length=60)
     allow: bool = True
+
+
+class CustomDevice(BaseModel):
+    kind: str = Field(max_length=30)
+    room: str = Field(max_length=40)
+    name: str = Field(default="", max_length=40)
+    watts: float | None = Field(default=None, ge=1, le=10_000)
+
+
+class PumpWindow(BaseModel):
+    device_id: str
+    on_time: str
+    off_time: str
+    days: list[int] | None = None
 
 
 class PlugTarget(BaseModel):
@@ -353,6 +367,23 @@ def post_device(site: str, body: NewDevice):
     return _run(actions.add_device, site, body.room, body.name, body.kind, body.allow)
 
 
+@app.get("/api/catalog")
+def get_catalog():
+    """Device types the user can add (name, typical watts). First guesses, not measurements."""
+    return {"kinds": catalog.KINDS, "forbidden": sorted(config.FORBIDDEN_KINDS)}
+
+
+@app.post("/api/sites/{site}/devices/custom")
+def post_custom_device(site: str, body: CustomDevice):
+    """Add a device from the list (interactive house): type, name, room. Estimated signature."""
+    return _run(actions.add_custom_device, site, body.room, body.name, body.kind, body.watts)
+
+
+@app.delete("/api/sites/{site}/devices/{device_id}")
+def delete_device(site: str, device_id: str):
+    return _run(actions.remove_device, site, device_id)
+
+
 # ---------- WiFi smart plugs (Shelly, TP-Link Tapo/Kasa, Tuya, Sonoff/Tasmota, simulated) ----------
 
 @app.get("/api/plugs/brands")
@@ -518,6 +549,19 @@ def post_heater_suggest(site: str, body: HeaterHint):
 @app.post("/api/sites/{site}/heater/apply")
 def post_heater_apply(site: str, body: HeaterWindows):
     return _run(schedules.apply_heater, site, body.device_id, body.windows)
+
+
+# ---------- smart water pump (backend/pump.py) ----------
+
+@app.post("/api/sites/{site}/pump/suggest")
+def post_pump_suggest(site: str, body: HeaterHint):
+    """A proposal only. Nothing is saved until the human confirms with /pump/apply."""
+    return _run(pump.suggest_schedule, site, body.hint)
+
+
+@app.post("/api/sites/{site}/pump/apply")
+def post_pump_apply(site: str, body: PumpWindow):
+    return _run(pump.apply_schedule, site, body.device_id, body.on_time, body.off_time, body.days)
 
 
 # ---------- web pages ----------

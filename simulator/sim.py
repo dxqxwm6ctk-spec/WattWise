@@ -31,7 +31,9 @@ UNKNOWN_LOAD_W = 700
 # True power of a newly plugged-in device, per kind (the backend never sees this;
 # it has to measure the step on the meter, like with real hardware).
 NEW_DEVICE_W = {"ac": 1100, "light": 30, "heater": 1800, "tv": 110, "washer": 600, "pc": 180,
-                "router": 12, "fridge": 150, "medical": 80, "other": 75}
+                "router": 12, "fridge": 150, "medical": 80, "other": 75,
+                "pump": 750, "dishwasher": 1200, "microwave": 1000, "kettle": 2000, "iron": 1200, "oven": 2000,
+                "space_heater": 1500, "water_cooler": 100}
 
 # Demo "stranger_device" scenario: a small device with no saved fingerprint (unknown-device alert).
 STRANGER_W, STRANGER_PF = 60, 0.7
@@ -45,7 +47,8 @@ TEACH_FIRST_S, TEACH_GAP_S = 6, 7
 # device's PF from the jump when it switches (backend/nilm.py).
 KIND_PF = {"light": 0.95, "heater": 1.0, "fan": 0.80, "ac": 0.85, "tv": 0.90, "pc": 0.95, "washer": 0.70,
            "fridge": 0.80, "router": 0.55, "other": 0.90, "fire_alarm": 0.60, "medical": 0.90,
-           "ev": 0.99}
+           "ev": 0.99, "pump": 0.80, "dishwasher": 0.95, "microwave": 0.92, "kettle": 1.0, "iron": 1.0,
+           "oven": 1.0, "space_heater": 1.0, "water_cooler": 0.80}
 
 
 def http_json(method: str, url: str, body: dict | None = None) -> dict:
@@ -99,6 +102,11 @@ class House:
             base = NEW_DEVICE_W.get(learning["kind"], 75)
             self.extra_w[learning["device_id"]] = round(base * random.uniform(0.9, 1.1))
             self.extra_kind[learning["device_id"]] = learning["kind"]
+        # Devices added from the list in the interactive house: draw about the power the user gave.
+        for dev_id, info in (cmd.get("added_loads") or {}).items():
+            if dev_id not in self.extra_w:
+                self.extra_w[dev_id] = round(float(info["w"]) * random.uniform(0.95, 1.05))
+                self.extra_kind[dev_id] = info["kind"]
         # A device being learned is switched on by the user, before it exists in the backend.
         self.learning_id = learning["device_id"] if learning else None
         # Drop loads from a cancelled "add device" flow.

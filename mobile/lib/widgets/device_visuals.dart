@@ -35,6 +35,7 @@ String runningWord(String kind) => switch (kind) {
       'light' || 'emergency_light' => 'مضاءة',
       'heater' => 'يسخّن',
       'washer' => 'تغسل',
+      'pump' => 'يعبّي الخزان',
       _ => 'يعمل',
     };
 

@@ -153,6 +153,10 @@ def commands_for(conn, site: str) -> dict:
         "plug_loads": smartplugs.sim_loads(conn, site),
         # Teach mode: the PZEM is on this room's breaker (simulator sends that circuit too).
         "room_meter": _room_meter(conn, site),
+        # Devices the user added from the list (no measurement yet): the simulator draws
+        # their typical power. A real ESP32 ignores this (it only obeys "relays").
+        "added_loads": {d["id"]: {"kind": d["kind"], "w": d["rated_w"]} for d in devs
+                        if d["added"] and d["id"].startswith(CUSTOM_PREFIX)},
     }
 
 
@@ -391,6 +395,7 @@ def reset_demo(conn, site: str) -> None:
     anomaly.clear(conn, site)
     conn.execute("DELETE FROM alerts WHERE site=?", (site,))
     db.set_state(conn, f"on_since:{site}", {})
+    db.set_state(conn, f"pump_runs:{site}", {})
     nilm.clear(conn, site)
     db.set_state(conn, f"teach:{site}", None)
     db.set_state(conn, f"chat_ctx:{site}", None)
@@ -424,6 +429,12 @@ def set_scenario(conn, site: str, name: str) -> None:
         db.audit(conn, site, "MANUAL", "human", "manual_switch", f"وُصلت السيارة بـ{evd['name']} (محاكاة).")
     if name == "bedroom_empty_window" and demo:
         db.set_device(conn, site, demo["device"], is_on=1, agent_off=AGENT_OFF_NONE)
+    if name == "pump_forgotten":   # someone switched the water pump on and forgot it
+        pmp = next((d for d in db.devices(conn, site) if d["kind"] == "pump"), None)
+        if not pmp:
+            raise ActionError("لا يوجد موتور مي. أضفه أولًا من البيت التفاعلي (زر «+ أضف جهازًا»).")
+        db.set_device(conn, site, pmp["id"], is_on=1, agent_off=AGENT_OFF_NONE)
+        db.audit(conn, site, "MANUAL", "human", "manual_switch", f"شُغّل {pmp['name']} لتعبئة الخزان (محاكاة).")
     if name == "overload":   # the big loads come on together (current near the limit)
         for dev_id in config.load_sites()[site].get("overload_devices", []):
             db.set_device(conn, site, dev_id, is_on=1, agent_off=AGENT_OFF_NONE)
@@ -446,6 +457,7 @@ SCENARIOS = {
     "ev_arrives": "وصلت السيارة الكهربائية ببطارية ٣٠٪، ووصلها صاحب البيت بالشاحن.",
     "overload": "حمل زائد: السخّان والغسالة يعملان مع المكيّفات، والتيار يقترب من حد القاطع (محاكى).",
     "stranger_device": "جهاز غريب ≈ 60 واط وُصل في المطبخ، وليست له بصمة محفوظة.",
+    "pump_forgotten": "شغّل أحدهم موتور المي لتعبئة الخزان ونسيه.",
 }
 
 
@@ -512,3 +524,75 @@ def add_device(conn, site: str, room: str, name: str, kind: str, allow: bool) ->
 
 def cancel_learning(conn, site: str) -> None:
     db.set_state(conn, f"learn:{site}", None)
+
+
+# ---------- adding a device from the list (interactive house) ----------
+
+CUSTOM_PREFIX = "c"   # ids of devices added from the list: c<milliseconds>
+CUSTOM_MAX_PER_SITE = 30
+
+
+def add_custom_device(conn, site: str, room: str, name: str, kind: str, watts: float | None = None) -> dict:
+    """Add a device the house does not have yet: pick a type, a name and a room.
+
+    Its signature is the type's typical power (or what the user typed), marked as
+    estimated (signature_measured = 0) until a meter or a smart plug measures it.
+    Simulator sites only: in the real lab a device must be measured or sit on a smart
+    plug, so that switching it is real.
+    """
+    from backend import catalog
+    require_site(site)
+    if config.load_sites()[site]["source"] != "simulator":
+        raise ActionError("في الموقع الحقيقي أضف الجهاز بقياس بصمته أو عبر مقبس ذكي، ليكون التحكم فيه حقيقيًا.")
+    if kind not in catalog.BY_KIND:
+        raise ActionError("نوع جهاز غير معروف.")
+    if not db.one(conn.execute("SELECT 1 AS x FROM rooms WHERE site=? AND id=?", (site, room))):
+        raise ActionError("الغرفة غير معروفة.")
+    name = " ".join((name or "").split())[:40] or catalog.NAME_AR[kind]
+    if watts is None:
+        watts = catalog.TYPICAL_W[kind]
+    if not catalog.MIN_W <= watts <= catalog.MAX_W:
+        raise ActionError(f"القدرة يجب أن تكون بين {catalog.MIN_W} و{catalog.MAX_W} واط.")
+    count = conn.execute("SELECT COUNT(*) AS n FROM devices WHERE site=? AND added=1 AND id LIKE ?",
+                         (site, CUSTOM_PREFIX + "%")).fetchone()["n"]
+    if count >= CUSTOM_MAX_PER_SITE:
+        raise ActionError("وصلت إلى الحد الأقصى للأجهزة المضافة في هذا الموقع.")
+    tier = "T2" if kind in config.FORBIDDEN_KINDS else KIND_TIERS.get(kind, "T1")
+    sensitive = kind == "router"
+    allow = tier == "T1" and not sensitive
+    on = 1 if tier == "T2" or sensitive else 0   # critical loads are always on; the rest start off
+    device_id = f"{CUSTOM_PREFIX}{int(time.time() * 1000)}"
+    while db.device(conn, site, device_id):
+        device_id = f"{CUSTOM_PREFIX}{int(device_id[1:]) + 1}"
+    conn.execute(
+        "INSERT INTO devices (site, id, name, room, kind, rated_w, tier, sensitive, allow, is_on, normal_on, "
+        "setpoint, signature_w, signature_measured, signature_pf, added) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (site, device_id, name, room, kind, float(watts), tier, int(sensitive), int(allow), on, on,
+         24 if kind == "ac" else None, float(watts), 0, None, 1),
+    )
+    room_name = db.one(conn.execute("SELECT name FROM rooms WHERE site=? AND id=?", (site, room)))["name"]
+    access = "T2 محمي" if tier == "T2" else ("حسّاس" if sensitive else "T1 بالقائمة المسموحة (بموافقتك)")
+    db.audit(conn, site, "T0", "human", "device_added",
+             f"جهاز جديد من القائمة: {name} ({catalog.NAME_AR[kind]}، {room_name}) · "
+             f"بصمة تقديرية ≈ {round(watts)} واط · {access}")
+    return db.device(conn, site, device_id)
+
+
+def remove_device(conn, site: str, device_id: str) -> dict:
+    """Remove a device the user added. Devices from the site config cannot be removed."""
+    require_site(site)
+    d = require_device(conn, site, device_id)
+    if not d["added"]:
+        raise ActionError("هذا جهاز أساسي في الموقع، ولا يمكن حذفه.")
+    if db.plug(conn, site, device_id):
+        raise ActionError("هذا الجهاز على مقبس ذكي. احذفه من قائمة المقابس.")
+    p = pending_approval(conn, site)
+    if p and p["device_id"] == device_id:
+        _close_pending(conn, site, CANCELLED)
+    conn.execute("DELETE FROM schedules WHERE site=? AND device_id=?", (site, device_id))
+    conn.execute("DELETE FROM timers WHERE site=? AND device_id=?", (site, device_id))
+    conn.execute("UPDATE alerts SET active=0, ended_ts=? WHERE site=? AND device_id=? AND active=1",
+                 (time.time(), site, device_id))
+    conn.execute("DELETE FROM devices WHERE site=? AND id=?", (site, device_id))
+    db.audit(conn, site, "T0", "human", "device_removed", f"حُذف الجهاز: {d['name']}.")
+    return {"ok": True}

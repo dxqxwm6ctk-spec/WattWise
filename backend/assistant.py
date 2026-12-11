@@ -90,7 +90,7 @@ def step_tag(step: str) -> str:
 OFF_WORDS = r"(اطف|طف|سكر|وقف|اغلق|بطل)"
 ON_WORDS = r"(شغل|افتح|اشعل|ولع|وصل)"
 KIND_WORDS = {"ac": r"مكيف", "fan": r"مروح", "light": r"اناره|لمب", "heater": r"سخان", "tv": r"تلفزيون|شاشه",
-              "washer": r"غسال", "pc": r"كمبيوتر"}
+              "washer": r"غسال", "pc": r"كمبيوتر", "pump": r"موتور|ماتور|مضخ"}
 
 
 def _minutes_from(t: str) -> int | None:

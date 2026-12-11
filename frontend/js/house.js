@@ -26,6 +26,8 @@ const ui = {
   room: null, device: null,
   tour: null,                        // index of the tour step, or null
   busy: false,
+  add: null,                         // the "add a device" form: { kind, name, room, w } or null
+  removeId: null,                    // device waiting for "are you sure?" before removing
 };
 
 function localGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -62,10 +64,36 @@ const ICON = {
   pc: `<rect x="5" y="6" width="38" height="24" rx="3" class="body"/><rect x="8" y="9" width="32" height="18" class="screen"/>
        <path d="M18 40h12M24 30v10" class="stand"/>`,
   other: `<rect x="14" y="14" width="20" height="20" rx="5" class="body"/><path d="M20 8v6M28 8v6M24 34v8" class="stand"/>`,
+  pump: `<path d="M34 22V6h8" class="stand"/><rect x="6" y="20" width="24" height="16" rx="5" class="body"/>
+         <circle cx="34" cy="28" r="6" class="dial"/><path d="M10 40h28" class="stand"/>
+         <g class="water"><circle cx="43" cy="11" r="1.8"/><circle cx="43" cy="17" r="1.8"/></g>`,
+  dishwasher: `<rect x="8" y="4" width="32" height="40" rx="3" class="body"/><path d="M8 12h32M14 8h6" class="slot"/>
+               <path d="M14 22h20M14 28h20M14 34h20" class="stand"/>`,
+  microwave: `<rect x="3" y="10" width="42" height="28" rx="3" class="body"/><rect x="7" y="14" width="26" height="20" rx="2" class="screen"/>
+              <path d="M38 16v4M38 24v4M38 32v2" class="stand"/>`,
+  kettle: `<path d="M14 40h22l-3-24H17z" class="body"/><path d="M17 16q8-8 16 0" class="stand"/><path d="M36 22q6 2 4 10" class="stand"/>
+           <g class="heat"><path d="M20 4q-3-3 0-6"/><path d="M27 4q-3-3 0-6"/></g>`,
+  iron: `<path d="M6 34h34q2-14-12-16H14" class="body"/><path d="M14 18q0-8 12-8h6" class="stand"/>`,
+  oven: `<rect x="6" y="6" width="36" height="36" rx="3" class="body"/><path d="M6 14h36" class="slot"/>
+         <rect x="11" y="19" width="26" height="17" rx="2" class="screen"/><path d="M12 10h4M20 10h4" class="stand"/>`,
+  space_heater: `<rect x="8" y="8" width="32" height="30" rx="4" class="body"/><path d="M14 16h20M14 23h20M14 30h20" class="stand"/>
+                 <path d="M14 42v-4M34 42v-4" class="stand"/>`,
+  water_cooler: `<path d="M17 4h14v10H17z" class="screen"/><rect x="12" y="14" width="24" height="30" rx="3" class="body"/>
+                 <path d="M20 24h3M27 24h3" class="stand"/>`,
 };
 const icon = kind => `<svg viewBox="0 0 48 48" class="ico k-${esc(kind)}" aria-hidden="true">${ICON[kind] || ICON.other}</svg>`;
 const KIND_AR = { ac: 'مكيّف', fan: 'مروحة', light: 'إنارة', heater: 'سخّان', tv: 'تلفزيون', washer: 'غسالة', fridge: 'ثلاجة',
-  fire_alarm: 'إنذار حريق', emergency_light: 'إنارة طوارئ', router: 'راوتر', pc: 'كمبيوتر', other: 'جهاز' };
+  fire_alarm: 'إنذار حريق', emergency_light: 'إنارة طوارئ', router: 'راوتر', pc: 'كمبيوتر', other: 'جهاز',
+  pump: 'موتور المي', dishwasher: 'جلاية', microwave: 'ميكروويف', kettle: 'غلاية', iron: 'مكواة', oven: 'فرن',
+  space_heater: 'دفاية', water_cooler: 'كولر مي' };
+
+// Device types the user can add (GET /api/catalog). Loaded once.
+let CATALOG = null;
+async function loadCatalog() {
+  if (CATALOG) return CATALOG;
+  try { CATALOG = (await WW.api('GET', '/api/catalog')).kinds; } catch (e) { CATALOG = null; }
+  return CATALOG;
+}
 
 // ---------- labels over the 3D scene ----------
 function buildPins() {
@@ -243,20 +271,28 @@ function renderRoom() {
   const list = devs.map(d => {
     const locked = d.tier === 'T2';
     const status = locked ? 'ممنوع: جهاز حرج محمي برمجيًا' : !d.allow ? 'حسّاس: يحتاج تأكيدًا' : d.agent_off === 2 ? 'أطفأه الوكيل وأكّد العدّاد' : d.agent_off === 1 ? 'أطفأه الوكيل، جارٍ التحقق…' : '';
+    const pumpLine = d.kind === 'pump' ? pumpStatus(d.id) : '';
+    const removable = d.added && !d.plug;
     return `
       <div class="dv${ui.device === d.id ? ' sel' : ''}" data-act="device" data-id="${esc(d.id)}">
         <div class="dv-ico${d.is_on ? ' on' : ''}">${icon(d.kind)}</div>
         <div class="dv-txt">
           <div class="dv-name">${esc(d.name)}</div>
           <div class="dv-sub"><span class="mono" dir="ltr">${d.is_on ? d.est_w + ' W' : '0 W'}</span> · بصمة <span class="mono" dir="ltr">${d.signature_w} W</span>${d.signature_measured ? ' (مقاسة)' : ' (تقديرية)'}${d.setpoint != null ? ` · <span class="mono" dir="ltr">${fmt(d.setpoint, 0)}°</span>` : ''}</div>
-          ${status ? `<div class="dv-st">${status}</div>` : ''}
+          ${status ? `<div class="dv-st">${status}</div>` : ''}${pumpLine}
+          ${ui.removeId === d.id ? `<div class="dv-rm">حذف «${esc(d.name)}» من البيت؟
+            <button class="btn-mini red" data-act="remove-yes" data-id="${esc(d.id)}">احذف</button><button class="btn-mini" data-act="remove-no">لا</button></div>` : ''}
         </div>
+        ${removable && ui.removeId !== d.id ? `<button class="dv-x" data-act="remove" data-id="${esc(d.id)}" aria-label="حذف ${esc(d.name)}" title="حذف">✕</button>` : ''}
         <button class="switch${d.is_on ? ' on' : ''}${locked ? ' lock' : ''}" data-act="toggle" data-id="${esc(d.id)}" aria-label="${d.is_on ? 'إطفاء' : 'تشغيل'} ${esc(d.name)}"><i></i></button>
       </div>`;
   }).join('');
   const conf = ui.confirm && st.devices.find(d => d.id === ui.confirm);
+  const canAdd = st.source === 'simulator';
   WW.render($('p-room'), `
-    <div class="head"><div class="label">الغرفة</div><div class="room-name">${esc(room.name)}</div></div>
+    <div class="head head-row"><div><div class="label">الغرفة</div><div class="room-name">${esc(room.name)}</div></div>
+      ${canAdd && !ui.add ? `<button class="btn-add" data-act="add-open" data-room="${esc(room.id)}">+ أضف جهازًا</button>` : ''}</div>
+    ${ui.add ? addForm() : ''}
     <div class="conds">
       <div><span>الحركة (PIR)</span><b>${room.occupied == null ? '—' : room.occupied ? 'مشغولة' : 'فارغة'}</b></div>
       <div><span>الحرارة</span><b class="mono" dir="ltr">${room.temp_c == null ? '—' : fmt(room.temp_c, 1) + '°C'}</b></div>
@@ -268,7 +304,46 @@ function renderRoom() {
     ${conf ? `<div class="confirm">«${esc(conf.name)}» جهاز حسّاس. هل تريد إطفاءه فعلًا؟
       <div class="ap-btns"><button class="btn-amber" data-act="confirm-off" data-id="${esc(conf.id)}">أطفئه</button><button class="btn-ghost" data-act="confirm-cancel">لا</button></div></div>` : ''}
     <div class="dvs">${list || '<div class="note">لا توجد أجهزة في هذه الغرفة.</div>'}</div>
+    ${!canAdd ? '<div class="note">في الموقع الحقيقي يُضاف الجهاز بقياس بصمته أو عبر مقبس ذكي (من لوحة التحكم أو الهاتف).</div>' : ''}
     <div class="note">أنت صاحب البيت: ضغطتك هي الموافقة، وتُسجَّل في سجل القرارات. أما الوكيل فلا يُطفئ شيئًا إلا بعد موافقتك.</div>`);
+}
+
+// ---------- smart water pump: how long it has been on, and what is usual ----------
+function pumpStatus(id) {
+  const p = (st.pumps || []).find(x => x.id === id);
+  if (!p) return '';
+  const usual = `المعتاد ≈ <span class="mono" dir="ltr">${p.usual_min}</span> د${p.usual_measured ? '' : ' (تقدير)'}`;
+  if (!p.is_on) return `<div class="dv-pump">💧 ${usual} · ننبّهك بعد <span class="mono" dir="ltr">${p.limit_min}</span> د تشغيل</div>`;
+  return `<div class="dv-pump${p.too_long ? ' warn' : ''}">💧 يعمل منذ <span class="mono" dir="ltr">${p.on_min}</span> د · ${usual}${p.too_long ? ' · هل نسيته؟' : ''}</div>`;
+}
+
+// ---------- "add a device" form (any type, any name, any room) ----------
+function addForm() {
+  const a = ui.add, cat = CATALOG || [];
+  const sel = cat.find(k => k.kind === a.kind);
+  const locked = sel && ['fridge', 'medical', 'fire_alarm', 'emergency_light'].includes(sel.kind);
+  const tiles = cat.map(k => `
+    <button class="kt${a.kind === k.kind ? ' sel' : ''}" data-act="add-kind" data-kind="${esc(k.kind)}">
+      ${icon(k.kind)}<span>${esc(k.name)}</span></button>`).join('');
+  const rooms = st.rooms.map(r => `<option value="${esc(r.id)}"${r.id === a.room ? ' selected' : ''}>${esc(r.name)}</option>`).join('');
+  return `
+    <div class="addf">
+      <div class="addf-t">جهاز جديد: اختر نوعه، وسمِّه، وضعه في غرفة</div>
+      <div class="kts">${cat.length ? tiles : '<div class="note">جارٍ تحميل الأنواع…</div>'}</div>
+      ${sel ? `
+      <label class="fl"><span>الاسم</span><input class="fi" id="add-name" maxlength="40" value="${esc(a.name)}" placeholder="${esc(sel.short || sel.name)}"></label>
+      <div class="fl2">
+        <label class="fl"><span>الغرفة</span><select class="fi" id="add-room">${rooms}</select></label>
+        <label class="fl"><span>القدرة (واط)</span><input class="fi mono" id="add-w" dir="ltr" inputmode="numeric" value="${esc(a.w)}" placeholder="${sel.w}"></label>
+      </div>
+      <div class="note">${locked ? '🔒 هذا جهاز حرج: سيظهر في البيت لكن لا أحد يستطيع إطفاءه (ممنوع بالكود).'
+        : `القدرة تقديرية (≈ ${sel.w} واط لهذا النوع) إلى أن يقيسها العدّاد أو مقبس ذكي. لا نحسب منها أي توفير.`}
+        ${sel.kind === 'pump' ? '<br>💧 موتور المي ذكي: يتعلّم كم يأخذ عادةً لتعبئة الخزان، وإن بقي يعمل أطول من المعتاد يسألك: «أطفئه؟».' : ''}</div>` : ''}
+      <div class="ap-btns">
+        <button class="btn-lime" data-act="add-save" ${sel ? '' : 'disabled'}>أضف إلى البيت</button>
+        <button class="btn-ghost" data-act="add-cancel">إلغاء</button>
+      </div>
+    </div>`;
 }
 
 // ---------- NILM-lite: recognise the last step on the meter ----------
@@ -354,6 +429,17 @@ const TOUR = [
         ? `السيارة تشحن بقدرة <b class="mono" dir="ltr">${fmt(e.power_w / 1000, 1)} kW</b>. تعرّف الوكيل على الشاحن من <b>البصمة</b>: درجة +${fmt((e.recognized_step_w || 0) / 1000, 1)} kW على العدّاد. البطارية ${Math.round(e.soc_pct || 0)}٪ ${e.minutes_to_target > 0 ? `وتحتاج ${Math.floor(e.minutes_to_target / 60)} س و${e.minutes_to_target % 60} د للوصول إلى ${e.target_soc}٪.` : `ووصلت إلى الهدف (${e.target_soc}٪).`} يرسل إشعارًا عند بدء الشحن وانتهائه (kWh والدنانير). وفي المساء، إذا اقترب البيت من حد القاطع، يقترح تأجيل الشحن إلى منتصف الليل، <b>بشرط</b> أن تكون السيارة جاهزة قبل ${esc(e.ready_by)}، وينتظر موافقتك.`
         : `اضغط الزر: تصل السيارة ببطارية ٣٠٪ وتُوصَل بالشاحن (7.4 kW). لاحظ إضاءة الكابل وقفزة العدّاد، وكيف يتعرّف الوكيل عليها من بصمتها.`; },
     action: () => st.ev && !st.ev.charging && st.source === 'simulator' && { label: 'وصول السيارة', run: () => WW.post('/scenario', { name: 'ev_arrives' }) } },
+  { t: '💧 · موتور المي الذكي', when: () => st.source === 'simulator',
+    spot: () => { const p = (st.pumps || [])[0]; return p ? [`.pin[data-pin="dev:${p.id}"]`, '#p-room', '#p-approval'] : ['#p-room']; },
+    cam: () => { const p = (st.pumps || [])[0]; const d = p && st.devices.find(x => x.id === p.id); if (d) { ui.room = d.room; scene3d.focusRoom(d.room); } else scene3d.home(); },
+    body: () => { const p = (st.pumps || [])[0];
+      if (!p) return 'كثير من الناس يشغّلون موتور المي لتعبئة الخزانات ثم ينسونه. أضف موتور مي للبيت (أو أي جهاز آخر من زر «+ أضف جهازًا» بجانب الغرفة).';
+      if (st.pending && st.pending.device_id === p.id) return `الموتور يعمل منذ <b class="mono" dir="ltr">${p.on_min}</b> دقيقة، والمعتاد ≈ ${p.usual_min}. الوكيل يسألك: <b>أطفئه؟</b> اضغط موافق أو رفض. لا يُطفئه وحده أبدًا.`;
+      if (p.is_on) return `الموتور يعمل منذ <b class="mono" dir="ltr">${p.on_min ?? 0}</b> دقيقة. المعتاد لتعبئة الخزان ≈ <b>${p.usual_min}</b> دقيقة${p.usual_measured ? ' (تعلّمه من آخر مرات)' : ' (تقدير إلى أن يتعلّم)'}. بعد <b>${p.limit_min}</b> دقيقة يرسل تنبيهًا ويسألك: «أطفئه؟». (المحاكي أسرع ×60: الدقيقة ثانية.)`;
+      return `«${esc(p.name)}» مطفأ. اضغط الزر: نشغّله كأن أحدًا شغّله لتعبئة الخزان ثم نسيه. بعد ≈ ${p.limit_min} ثانية (المحاكي ×60) يلاحظ الوكيل أنه أطول من المعتاد.`; },
+    action: () => { const p = (st.pumps || [])[0];
+      if (!p) return { label: 'أضف موتور المي', run: () => WW.post('/devices/custom', { kind: 'pump', name: 'موتور المي', room: (st.rooms.find(r => r.id === 'garage') || st.rooms[st.rooms.length - 1]).id }) };
+      return !p.is_on && { label: 'شغّله وانسَه', run: () => WW.post('/scenario', { name: 'pump_forgotten' }) }; } },
   { t: '٧ · التوفير مُقاس، والأمان برمجي', spot: ['#hud-meter', '.chip.locked'], cam: () => scene3d.home(),
     body: () => `لا نعرض إلا التوفير الذي قاسه العدّاد: <b class="mono" dir="ltr">${fmt(st.savings.kwh, 2)} kWh</b> = <b class="mono" dir="ltr">${fmt(st.savings.jod, 3)} JD</b>. الأجهزة التي عليها 🔒 (الثلاجة، إنذار الحريق) لا يمكن لأحد إطفاؤها، والمنع مكتوب في الكود لا في الذكاء الاصطناعي. وزر الطوارئ يعيد كل شيء إلى وضعه الطبيعي.` },
 ];
@@ -429,12 +515,37 @@ WW.onAction({
   'confirm-cancel': () => { ui.confirm = null; update(); },
   approve: d => act(() => WW.post(`/approvals/${d.id}/approve`), 'وافقت ✓ الريليه ينفّذ'),
   reject: d => act(() => WW.post(`/approvals/${d.id}/reject`), 'رفضت، فلم يحدث شيء'),
+  'add-open': async d => { ui.add = { kind: null, name: '', room: d.room, w: '' }; ui.removeId = null; update(); await loadCatalog(); update(); },
+  'add-kind': d => { ui.add.kind = d.kind; ui.add.w = ''; update(); },
+  'add-cancel': () => { ui.add = null; update(); },
+  'add-save': () => {
+    const a = ui.add, sel = (CATALOG || []).find(k => k.kind === a.kind);
+    if (!sel) return;
+    const w = String(a.w || '').trim().replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c));
+    if (w && !(Number(w) >= 1 && Number(w) <= 10000)) { toast('القدرة بين 1 و10000 واط.'); return; }
+    const name = (a.name || '').trim() || sel.short || sel.name;
+    return act(async () => {
+      const dev = await WW.post('/devices/custom', { kind: a.kind, room: a.room, name, watts: w ? Number(w) : null });
+      ui.add = null; ui.room = dev.room; ui.device = dev.id;
+    }, `أُضيف «${name}» ✓`);
+  },
+  remove: d => { ui.removeId = d.id; update(); },
+  'remove-no': () => { ui.removeId = null; update(); },
+  'remove-yes': d => { ui.removeId = null; return act(() => WW.api('DELETE', `/api/sites/${WW.site}/devices/${d.id}`), 'حُذف الجهاز'); },
   'tour-open': () => { ui.tour = 0; update(); },
   'tour-go': d => { ui.tour = Number(d.step); update(); },
   'tour-next': () => { ui.tour = Math.min(TOUR.length - 1, ui.tour + 1); update(); },
   'tour-prev': () => { ui.tour = Math.max(0, ui.tour - 1); update(); },
   'tour-close': () => closeTour(),
   'tour-do': () => { const a = TOUR[ui.tour].action && TOUR[ui.tour].action(); if (a) return act(a.run, 'تم ✓'); },
+});
+document.addEventListener('input', ev => {
+  if (!ui.add) return;
+  if (ev.target.id === 'add-name') ui.add.name = ev.target.value;
+  if (ev.target.id === 'add-w') ui.add.w = ev.target.value;
+});
+document.addEventListener('change', ev => {
+  if (ui.add && ev.target.id === 'add-room') ui.add.room = ev.target.value;
 });
 document.addEventListener('keydown', ev => {
   if (ui.tour === null) return;
