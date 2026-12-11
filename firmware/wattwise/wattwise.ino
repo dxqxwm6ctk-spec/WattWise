@@ -52,7 +52,7 @@ LiquidCrystal_I2C lcd(LCD_ADDR, 16, 2);
 
 // Desired relay states (true = load ON). Start in the normal state.
 bool lampOn = true, fanOn = true;
-bool approvalPending = false, agentStopped = false;
+bool approvalPending = false, agentStopped = false, alertBuzz = false;
 unsigned long lastOk = 0, lastSend = 0, lastMotion = 0, lastDht = 0;
 float tempC = NAN, humidity = NAN;
 float lastPower = NAN;
@@ -157,6 +157,7 @@ bool pollCommands() {
   lampOn = doc["relays"]["lamp"] | true;
   fanOn = doc["relays"]["fan"] | true;
   approvalPending = doc["approval_pending"] | false;
+  alertBuzz = doc["alert_buzz"] | false;   // e.g. "forgot the pump?" warning nobody answered
   agentStopped = doc["estop"] | false;
   applyRelays();
   return true;
@@ -168,6 +169,8 @@ void showStatus(bool online) {
   digitalWrite(LED_YELLOW, approvalPending);
   digitalWrite(LED_RED, !online || agentStopped);
   if (approvalPending && (millis() / 500) % 4 == 0) tone(BUZZER_PIN, 2000, 80);
+  // A warning: two low beeps every 3 seconds (different from the approval beep).
+  else if (alertBuzz && (millis() % 3000) < 400 && (millis() % 200) < 80) tone(BUZZER_PIN, 1200, 60);
 
   lcd.setCursor(0, 0);
   char line[17];
@@ -178,6 +181,7 @@ void showStatus(bool online) {
   if (agentStopped) lcd.print("STOP: agent off ");
   else if (!online) lcd.print("No server: SAFE ");
   else if (approvalPending) lcd.print("Approve on phone");
+  else if (alertBuzz) lcd.print("Warning: see app");
   else {
     snprintf(line, sizeof line, "L:%s F:%s       ", lampOn ? "on " : "off", fanOn ? "on " : "off");
     lcd.print(line);

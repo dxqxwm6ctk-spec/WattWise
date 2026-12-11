@@ -11,11 +11,13 @@ const $ = id => document.getElementById(id);
 
 const SITE_SCALE = { home: { unit: 'kW' }, building: { unit: 'kW' }, lab: { unit: 'W' } };
 const scale = SITE_SCALE[WW.site] || SITE_SCALE.home;
-const SITES = [['home', 'البيت'], ['building', 'المبنى (١٠ غرف)'], ['lab', 'المختبر']];
+// [key, name, tag]. The lab is the real ESP32 + PZEM; the other two are simulated.
+const SITES = [['home', 'بيت العائلة', 'محاكاة'], ['building', 'مبنى مكاتب صغير', 'محاكاة'], ['lab', 'غرفة المختبر', 'حقيقي']];
 const ui = {
   confirmId: null, goalText: 'أبقِ فاتورة هذا الشهر تحت 30 دينارًا دون إزعاج أحد في البيت',
   cmd: { text: '', res: null, busy: false, msg: '' }, listening: false,
   heater: { hint: '', res: null, busy: false, msg: '' },
+  pump: { init: false, days: [], part: 'morning', max: 30, res: null, busy: false, msg: '' },
   why: { res: null, busy: false }, rep: { text: '', busy: false },
   bill: { status: null, busy: false, res: null, msg: '', manual: false, kwh: '', days: '', amount: '' },
   teach: { room: null, text: '', busy: false, lastMsg: 0 },
@@ -39,30 +41,54 @@ function toast(msg) {
 // ---------------- top bar ----------------
 
 function sitesNav() {
-  return SITES.map(([k, label]) =>
-    `<a href="index.html?site=${k}" class="${k === WW.site ? 'sel' : ''}"${k === WW.site ? ' aria-current="page"' : ''}>${label}</a>`).join('');
+  return SITES.map(([k, label, tag]) => {
+    const sel = k === WW.site;
+    // Honest label for the site that is open: what the data really is right now.
+    const real = sel ? !isSim() : tag === 'حقيقي';
+    const t = sel ? (isSim() ? 'محاكاة' : 'حقيقي') : tag;
+    return `<a href="index.html?site=${k}" class="${sel ? 'sel' : ''}"${sel ? ' aria-current="page"' : ''}>
+      <span>${label}</span><span class="site-tag${real ? ' real' : ''}">${t}</span></a>`;
+  }).join('');
 }
 
+// Bottom of the side menu: what the agent is doing, and how it is connected.
 function agentStatus() {
   const a = WW.agentLabel(st);
-  const col = a.color === '#E8553F' ? 'var(--red)' : a.color === '#F2B544' ? 'var(--warn)' : a.color === '#8E8C82' ? 'var(--muted)' : 'var(--acc)';
-  return `<span style="color:${col};display:inline-flex;align-items:center;gap:7px"><i></i>الوكيل: ${esc(a.label)}</span>
-    ${isSim() ? '<span>· بيانات محاكاة</span>' : ''}`;
+  const col = a.color === '#E8553F' ? 'var(--red)' : a.color === '#F2B544' ? 'var(--need)' : a.color === '#8E8C82' ? 'var(--sub)' : 'var(--good)';
+  const net = st.internet && !st.internet.online
+    ? '<span style="color:var(--info)"><i></i>بلا إنترنت · يعمل محليًا</span>'
+    : '<span style="color:var(--good)"><i></i>متصل</span>';
+  const brain = st.agent.brain && st.agent.brain.mode === 'llm' ? 'نموذج AI + حارس السياسات' : 'قواعد محلية + حارس السياسات';
+  return `<span style="color:${col}"><i></i>الوكيل: ${esc(a.label)}</span>${net}<span style="color:var(--acc-ink)"><i></i>${brain}</span>`;
 }
 
-function menuList() {
-  return `
-    <a href="stage.html?site=${WW.site}">شاشة العرض للحكّام</a>
-    <a href="house.html?site=${WW.site}">البيت التفاعلي (ثلاثي الأبعاد)</a>
-    <button type="button" data-act="phone">معاينة تطبيق الهاتف</button>
-    <a href="/api/sites/${WW.site}/report" target="_blank" rel="noopener">تقرير التوفير (للطباعة)</a>
-    <hr>
-    <button type="button" data-act="reset">إعادة ضبط العرض</button>`;
+// Page heading: the date and ONE sentence that says what matters now.
+function headLine() {
+  const a = st.agent;
+  if (!st.online) return 'لا تصل قراءات من العدّاد، والأجهزة عادت لوضعها الطبيعي';
+  if (a.estop) return 'الوكيل متوقّف بالإيقاف الطارئ';
+  if (st.pending) return 'الوكيل يحتاج ردّك على أمر واحد';
+  if (!st.goal) return 'أعطِ الوكيل هدفًا، وهو يتولّى الباقي';
+  return { analyzing: 'الوكيل يحلّل ما يحدث الآن', executing: 'وصلت موافقتك، والوكيل ينفّذ',
+    verified: 'تم، وأكّد العدّاد النتيجة', rejected: 'رفضتَ الطلب، فلم يتغيّر شيء',
+    expired: 'انتهى الوقت دون ردّك، فلم يتغيّر شيء' }[a.phase] || 'كل شيء تحت السيطرة، والوكيل يراقب';
+}
+function head() {
+  const days = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  const d = new Date();
+  const src = isSim()
+    ? '<span class="chip-tag">بيانات محاكاة</span>'
+    : st.online ? '<span class="chip-tag real"><i></i>قراءات حقيقية · ESP32 + PZEM</span>'
+      : '<span class="chip-tag off"><i></i>ESP32 + PZEM · غير متصل</span>';
+  return `<div class="head-t">
+      <p class="head-date">${days[d.getDay()]} <span class="n">${d.getDate()}/${d.getMonth() + 1}</span> · <span class="n">${esc(st.clock)}</span> · ${esc(st.site_name || '')}</p>
+      <h1>${headLine()}</h1>
+    </div>${src}`;
 }
 
 // Simulator scenarios (only when the data comes from the simulator).
 function demoBar() {
-  return `<span class="demo-label">تجربة العرض (المحاكي):</span>
+  return `<span class="demo-label">محاكي</span>
     <button class="btn btn-quiet btn-sm" data-act="scenario" data-name="bedroom_empty_window">${esc(st.demo_label || 'غرفة فارغة والشباك مفتوح')}</button>
     <select id="scenario-pick" aria-label="سيناريوهات أخرى">
       <option value="">سيناريو آخر…</option>
@@ -73,22 +99,30 @@ function demoBar() {
       <option value="ev_arrives">وصول السيارة الكهربائية وبدء الشحن</option>
       <option value="overload">حمل زائد (تيار قريب من الحد)</option>
       <option value="stranger_device">جهاز غريب ٦٠ واط في المطبخ</option>
+      <option value="pump_forgotten">نسيان مضخة الخزان شغّالة</option>
       <option value="normal">العودة إلى الوضع الطبيعي</option>
     </select>`;
 }
 
 // ---------------- key numbers ----------------
 
+// Three numbers only, money first: what you saved, where the bill is heading, what is used now.
 function kpis() {
   const b = st.bill, s = st.savings, m = st.meter;
   const goalJd = st.goal && st.goal.bill_target_jd;
   const over = goalJd && b.bill_projected > goalJd;
+  const pct = goalJd ? Math.min(100, b.bill_projected / goalJd * 100) : 0;
   const cell = (cls, k, v, unit, sub) => `<div class="num-cell ${cls}">
-      <span class="num-k">${k}</span><span class="num-v">${v}<small>${unit}</small></span><span class="num-s">${sub}</span></div>`;
-  return cell('', 'الاستهلاك الآن', powerStr(m.power_w), unitAr, `<span class="n">${fmt(m.voltage_v, 0)}</span> فولت · <span class="n">${fmt(m.current_a, 1)}</span> أمبير`)
-    + cell('', 'فاتورة الشهر حتى الآن', fmt(b.bill_now, 2), 'دينار', `<span class="n">${fmt(b.kwh_now)}</span> ك.و.س`)
-    + cell(over ? 'warn' : '', 'المتوقع آخر الشهر', fmt(b.bill_projected, 2), 'دينار', goalJd ? (over ? 'أعلى من الهدف' : 'ضمن الهدف') : 'لا يوجد هدف بعد')
-    + cell('good', 'التوفير المُقاس', fmt(s.jod, 3), 'دينار', `<span class="n">${fmt(s.kwh, 2)}</span> ك.و.س${s.co2_kg === null ? '' : ` · <span class="n">${fmt(s.co2_kg, 2)}</span> كغ CO₂`}`);
+      <span class="num-k">${k}</span><span class="num-v">${v}<small>${unit}</small></span>${sub}</div>`;
+  const goalLine = goalJd
+    ? `<div class="goal-bar"><div style="width:${pct.toFixed(1)}%"></div></div>
+       <span class="num-s goal-s">${over ? 'أعلى من هدفك' : 'ضمن هدفك'} · الحد <span class="n">${fmt(goalJd, 2)}</span> دينار</span>`
+    : '<span class="num-s">لا يوجد هدف بعد</span>';
+  return cell('money', 'وفّرتَ هذا الشهر · مُقاس', fmt(s.jod, 3), 'JD',
+      `<span class="num-s"><span class="n">${fmt(s.kwh, 2)} kWh</span>${s.co2_kg === null ? '' : ` · <span class="n">${fmt(s.co2_kg, 2)} kg CO₂</span>`}</span>`)
+    + cell(over ? 'warn' : '', 'الفاتورة المتوقّعة آخر الشهر', fmt(b.bill_projected, 2), 'JD', goalLine)
+    + cell('', 'الاستهلاك الآن', powerStr(m.power_w), scale.unit,
+      `<span class="num-s">حتى الآن هذا الشهر <span class="n">${fmt(b.bill_now, 2)} JD · ${fmt(b.kwh_now)} kWh</span></span>`);
 }
 
 // AI layer 1: the meter reads something the known devices do not explain.
@@ -98,7 +132,7 @@ function anomalyBox() {
   const what = a.kind === 'extra'
     ? `العدّاد ≈ ${a.power_w} واط والمتوقع ≈ ${a.expected_w} واط: زيادة ≈ ${a.residual_w} واط مصدرها غير معروف.`
     : `العدّاد أقل من المتوقع بنحو ${-a.residual_w} واط: ربما يوجد جهاز مفصول أو معطّل.`;
-  return `<div class="box warn"><span class="box-title" style="color:var(--warn)">استهلاك غير طبيعي</span><span class="box-sub">${what}</span></div>`;
+  return `<div class="box warn"><span class="box-title" style="display:flex;gap:8px;align-items:center"><span class="ai-chip">AI · الطبقة 1</span>استهلاك غير معتاد</span><span class="box-sub">${what}</span></div>`;
 }
 
 // ---------------- agent column: goal ----------------
@@ -130,100 +164,164 @@ function goal() {
 
 // ---------------- agent column: plan ----------------
 
+// The agent's 7 fixed steps: a slim progress line + one sentence for the current step.
+// The full list and the plan open on demand, so the page stays calm.
 function planSection() {
   if (!st.goal) return '';
-  const steps = WW.goalSteps(st).map((s, i) => {
+  const all = WW.goalSteps(st);
+  const track = all.map((s, i) => `<span class="${s.state}${s.state === 'active' && i === 4 ? ' wait' : ''}"></span>`).join('');
+  const curI = all.findIndex(s => s.state === 'active' || s.state === 'halt');
+  const cur = all[curI];
+  let now;
+  if (!cur) now = '<div class="track-now"><b>كل الخطوات تمّت</b><span>تحقّق العدّاد من النتيجة.</span></div>';
+  else {
+    const cls = cur.state === 'halt' ? 'halt' : curI === 4 ? 'wait' : '';
+    const extra = cur.state === 'halt' ? esc(cur.tag) : curI === 4 ? 'لا شيء يتغيّر قبل ردّك' : '';
+    now = `<div class="track-now ${cls}"><span>الخطوة <span class="n">${curI + 1}</span> من <span class="n">7</span>:</span><b>${esc(cur.label)}</b>${extra ? `<span>· ${extra}</span>` : ''}</div>`;
+  }
+  const steps = all.map((s, i) => {
     const wait = s.state === 'active' && i === 4;
     const tag = s.state === 'halt' ? `<small>${esc(s.tag)}</small>` : wait ? '<small>لا شيء يتغيّر قبل ردّك</small>' : '';
     return `<li data-n="${i + 1}" class="${s.state}${wait ? ' wait' : ''}">${esc(s.label)}${tag}</li>`;
   }).join('');
-  return `<div class="lbl"><span>مراحل عمل الوكيل</span></div>
-    <ol class="steps">${steps}</ol>
-    ${planBox()}`;
+  return `<div><div class="track" aria-hidden="true">${track}</div>${now}</div>
+    ${planBox(`<ol class="steps">${steps}</ol>`)}`;
 }
 
 // The agent's own plan for this goal (from the LLM, or the rule-based template).
-function planBox() {
+function planBox(stepsList) {
   const p = st.plan;
-  if (!p || !p.steps.length) return '';
-  const by = p.by === 'llm' ? 'من النموذج، ويراجعها حارس السياسات' : 'من القواعد';
+  const has = p && p.steps.length;
+  const by = !has ? '' : p.by === 'llm' ? 'من نموذج الذكاء الاصطناعي، وراجعها حارس السياسات' : 'من القواعد، وراجعها حارس السياسات';
   const tag = i => (p.tags || [])[i] === 'T1'
     ? '<span class="tag ok">بموافقتك</span>' : '<span class="tag auto">تلقائي</span>';
   // Odd input (a question, an order, a forbidden device, an impossible %): say it where it is seen.
-  const notes = (p.notes || []).length
-    ? `<div class="plan-sum" role="note">${p.notes.map(esc).join('<br>')}</div>` : '';
+  const notes = has && (p.notes || []).length
+    ? `<div class="box warn" role="note"><span class="box-sub">${p.notes.map(esc).join('<br>')}</span></div>` : '';
   return `${notes}<details class="plan" id="plan-details"${ui.planOpen ? ' open' : ''}>
-      <summary class="plan-head"><span>خطة الوكيل لهذا الهدف (${p.steps.length} خطوات)</span><span>${by}</span></summary>
-      ${p.summary ? `<div class="plan-sum">${esc(p.summary)}</div>` : ''}
-      ${p.steps.map((x, i) => `<div class="plan-step">${tag(i)}<span>${esc(x)}</span></div>`).join('')}
+      <summary class="plan-head"><span>${has ? `خطة الوكيل لهذا الهدف (${p.steps.length} خطوات) والمراحل السبع` : 'مراحل عمل الوكيل السبع'}</span><span>${by}</span></summary>
+      ${stepsList || ''}
+      ${has && p.summary ? `<div class="plan-sum">${esc(p.summary)}</div>` : ''}
+      ${has ? p.steps.map((x, i) => `<div class="plan-step">${tag(i)}<span>${esc(x)}</span></div>`).join('') : ''}
     </details>`;
 }
 
 // ---------------- agent column: the request, status and alerts ----------------
 
+// THE hero of the page: the one request that needs the user. Countdown ring, two equal buttons,
+// and the rule "no reply = no action" always visible.
+const RING = 2 * Math.PI * 58;
 function approvalCard() {
   const p = st.pending;
-  const pct = (p.expires_in_s / p.timeout_s * 100).toFixed(1);
-  const mm = Math.floor(p.expires_in_s / 60), ss = String(p.expires_in_s % 60).padStart(2, '0');
+  const left = Math.max(0, p.expires_in_s), frac = p.timeout_s ? left / p.timeout_s : 0;
+  const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, '0');
   const dev = p.device_id && st.devices.find(d => d.id === p.device_id);
-  return `<div class="ask">
-      <div class="ask-top"><span>بانتظار موافقتك</span><span class="n">${mm}:${ss}</span></div>
-      <div class="ask-title">${esc(p.title)}</div>
-      <div class="ask-why">${esc(p.reason)}</div>
-      <dl class="kv">
-        ${dev && dev.is_on ? `<dt>يسحب الآن</dt><dd><span class="n">${dev.est_w}</span> واط</dd>` : ''}
-        <dt>التوفير التقريبي</dt><dd><span class="n">${fmt(p.details.saving_jod_per_hour, 3)}</span> دينار/ساعة</dd>
-      </dl>
-      <div class="ask-bar"><div style="width:${pct}%"></div></div>
-      <div class="ask-btns">
-        <button class="btn btn-primary btn-lg" data-act="approve" data-id="${p.id}">موافق</button>
-        <button class="btn btn-quiet btn-lg" data-act="reject" data-id="${p.id}">ارفض</button>
+  return `<div class="ask" role="region" aria-label="طلب موافقة">
+      <div class="ring" aria-label="الوقت المتبقي ${mm}:${ss}">
+        <svg viewBox="0 0 132 132" aria-hidden="true"><circle class="ring-bg" cx="66" cy="66" r="58"/>
+          <circle class="ring-fg" cx="66" cy="66" r="58" stroke-dasharray="${RING.toFixed(1)}" stroke-dashoffset="${(RING * (1 - frac)).toFixed(1)}"/></svg>
+        <div class="ring-t"><b class="n">${mm}:${ss}</b><span>متبقٍّ</span></div>
       </div>
-      <span class="ask-foot">بدون رد خلال الوقت، لا يُنفَّذ شيء.</span>
+      <div class="ask-main">
+        <span class="pill-need"><i></i>بانتظار موافقتك</span>
+        <h2 class="ask-title">${esc(p.title)}</h2>
+        <p class="ask-why">${esc(p.reason)}</p>
+        <div class="ask-facts">
+          ${dev && dev.is_on ? `<span>يسحب الآن <span class="n">${dev.est_w} W</span></span>` : ''}
+          <span>توفير تقريبي <span class="n">${fmt(p.details.saving_jod_per_hour, 3)} JD</span>/ساعة <em>· تقديري</em></span>
+        </div>
+      </div>
+      <div class="ask-side">
+        <button class="btn btn-primary btn-lg" data-act="approve" data-id="${p.id}">موافقة</button>
+        <button class="btn btn-quiet btn-lg" data-act="reject" data-id="${p.id}">رفض</button>
+        <p class="ask-foot">إن لم تردّ خلال الوقت، لن يُنفَّذ شيء.<br>الصمت ليس موافقة.</p>
+      </div>
     </div>`;
 }
 
+// What the agent is doing when nothing waits for the user.
 function statusBox() {
   const a = st.agent, last = st.last_approval;
   const dev = last && last.device_name ? last.device_name : 'الجهاز';
   let m;
-  if (!st.online) m = ['red', 'لا توجد قراءات', 'عادت الأجهزة إلى وضعها الطبيعي.'];
-  else if (a.estop) m = ['red', 'الوكيل متوقف (إيقاف طوارئ)', 'عادت الأجهزة إلى وضعها الطبيعي.'];
-  else if (a.safe_mode) m = ['red', 'الوضع الآمن', 'لن ننفّذ شيئًا حتى يعود الاتصال.'];
+  if (!st.online) m = ['red', '!', 'لا توجد قراءات', 'عادت الأجهزة إلى وضعها الطبيعي. ننتظر عودة العدّاد.'];
+  else if (a.estop) m = ['stop', '■', 'الوكيل متوقف (إيقاف طارئ)', 'لن يشغّل أو يطفئ أي جهاز. الأجهزة عادت لوضعها الطبيعي.'];
+  else if (a.safe_mode) m = ['warn', '!', 'الوضع الآمن', 'لن ننفّذ شيئًا حتى يعود الاتصال.'];
   else if (!st.goal) return '';
   else m = {
-    analyzing: ['warn', 'جارٍ التحليل', 'جهاز يعمل في غرفة فارغة.'],
-    executing: ['good', 'جارٍ التنفيذ', 'وصلت موافقتك.'],
-    verified: ['good', 'تم وتحقّق العدّاد', `أُطفئ ${dev} وأكّد العدّاد ذلك.`],
-    rejected: ['red', 'رفضت الطلب، فلم يتغيّر شيء', `بقي ${dev} كما هو.`],
-    expired: ['red', 'انتهى الوقت دون رد', 'لذا لم يُنفَّذ شيء. عدم الرد لا يعني الموافقة.'],
-  }[a.phase] || ['', 'لا طلبات الآن', 'الوكيل يراقب، ولا يوجد هدر.'];
-  return `<div class="box ${m[0]}"><span class="box-title">${m[1]}</span><span class="box-sub">${m[2]}</span></div>`;
+    analyzing: ['warn', '…', 'جارٍ التحليل', 'جهاز يعمل في غرفة فارغة.'],
+    executing: ['good', '→', 'جارٍ التنفيذ', 'وصلت موافقتك، والمقبس يفصل الجهاز الآن.'],
+    verified: ['good', '✓', 'تم، وتحقّق العدّاد', `أُطفئ ${dev} وأكّد العدّاد انخفاض الاستهلاك.`],
+    rejected: ['', '×', 'رفضتَ الطلب، فلم يتغيّر شيء', `بقي ${dev} كما هو.`],
+    expired: ['', '–', 'انتهى الوقت دون ردّ، فلم أفعل شيئًا', 'الصمت ليس موافقة.'],
+  }[a.phase] || ['', '✓', 'لا طلبات الآن', 'الوكيل يراقب، ولا يوجد هدر.'];
+  const restart = a.estop && st.online
+    ? '<button class="btn btn-quiet" style="margin-inline-start:auto" data-act="estop-release">أعِد تشغيل الوكيل</button>' : '';
+  return `<div class="status ${m[0]}"><span class="status-ic" aria-hidden="true">${m[1]}</span>
+    <div><div class="status-t">${m[2]}</div><div class="status-s">${m[3]}</div></div>${restart}</div>`;
+}
+
+// Pump timer "45:12" from minutes on the site clock.
+const mmssMin = m => `${Math.floor(m)}:${String(Math.floor((m % 1) * 60)).padStart(2, '0')}`;
+const pumpOf = id => (st.pumps || []).find(p => p.id === id);
+
+// "Forgot the pump?": stands out on purpose (dark card, amber frame, a timer that turns red past
+// the usual time). "أطفئها؟" only creates an approval request.
+function pumpAlertCard(a) {
+  const p = pumpOf(a.device_id);
+  if (!p || p.running_min == null) return '';
+  const lim = Math.max(p.limit_min, p.running_min);
+  const R = 2 * Math.PI * 50;
+  const usualFrac = Math.min(1, p.usual_min / lim), runFrac = Math.min(1, p.running_min / Math.max(lim, 1));
+  return `<div class="pump-al" role="alert">
+      <div class="pump-ring" aria-hidden="true">
+        <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" class="pr-bg"/>
+          <circle cx="60" cy="60" r="50" class="pr-over" stroke-dasharray="${(R * runFrac).toFixed(1)} ${R.toFixed(1)}"/>
+          <circle cx="60" cy="60" r="50" class="pr-usual" stroke-dasharray="${(R * Math.min(usualFrac, runFrac)).toFixed(1)} ${R.toFixed(1)}"/></svg>
+        <div class="pr-t"><b class="n">${mmssMin(p.running_min)}</b><span>تعمل منذ</span></div>
+      </div>
+      <div class="pump-main">
+        <span class="pump-tag"><i></i>تعمل أطول من المعتاد</span>
+        <h2>${esc(a.title)}</h2>
+        <p>${esc(p.name)} تعمل منذ <b class="n">${Math.floor(p.running_min)}</b> دقيقة، وعادةً تأخذ <b class="n">${p.usual_min}</b>${p.usual_learned ? ' (تعلّمتُها من التشغيلات السابقة)' : ''}. قد يكون الخزان ممتلئًا والماء يفيض.</p>
+        <div class="pump-key"><span><i style="background:#7CC4FF"></i>المعتاد <span class="n">${p.usual_min} min</span></span>
+          <span><i style="background:#FF9C8A"></i>زيادة <span class="n">${Math.max(0, Math.round(p.running_min - p.usual_min))} min</span></span>
+          <span class="n">${p.watts} W</span></div>
+      </div>
+      <div class="pump-side">
+        ${a.can_act ? `<button class="btn btn-lg pump-off" data-act="alert-act" data-id="${a.id}">أطفئها؟</button>` : ''}
+        <button class="btn btn-lg pump-leave" data-act="alert-dismiss" data-id="${a.id}">اتركها</button>
+        <p>«أطفئها؟» يرسل طلب موافقة، ولا أطفئها قبل ردّك. التنبيه وصل للهاتف وجرس الجهاز أيضًا.</p>
+      </div>
+    </div>`;
 }
 
 function approveSection() {
   const al = st.alerts || { items: [] };
   const active = al.items.filter(a => a.active);
-  const rows = al.items.slice(0, 4).map(a => {
+  const bigPump = a => a.kind === 'pump_long' && a.active && !a.user_state;
+  const rows = al.items.filter(a => !bigPump(a)).slice(0, 4).map(a => {
     const off = !a.active || a.user_state;
     const status = !a.active ? 'انتهى' : a.user_state === 'acted' ? 'أُرسل طلب موافقة' : a.user_state === 'dismissed' ? 'تم التجاهل' : '';
     const lv = { danger: 'danger', warn: 'warn' }[a.level] || 'info';
     const acts = [
       status ? `<span class="hint">${status}</span>` : '',
-      a.can_act ? `<button class="btn btn-primary btn-sm" data-act="alert-act" data-id="${a.id}">اطلب إطفاءه</button>` : '',
+      a.can_act ? `<button class="btn btn-primary btn-sm" data-act="alert-act" data-id="${a.id}">أطفئه؟</button>` : '',
       a.active && !a.user_state ? `<button class="btn btn-quiet btn-sm" data-act="alert-dismiss" data-id="${a.id}">تجاهل</button>` : '',
     ].join('');
-    return `<div class="row${off ? ' off' : ''}">
-      <span class="row-time">${esc(a.clock)}</span>
-      <div><div class="row-title ${lv}">${esc(a.title)}</div><div class="row-body">${esc(a.body)}</div></div>
-      ${acts.trim() ? `<div class="row-act">${acts}</div>` : ''}
+    return `<div class="al ${lv}${off ? ' off' : ''}">
+      <div class="al-main"><div class="al-title">${esc(a.title)}</div><div class="al-body">${esc(a.body)} <span class="al-time n">${esc(a.clock)}</span></div></div>
+      ${acts.trim() ? `<div class="al-act">${acts}</div>` : ''}
     </div>`;
   }).join('');
   const perm = ('Notification' in window) && Notification.permission === 'default'
     ? '<button class="btn-link" data-act="alert-perm">فعّل إشعارات المتصفح</button>' : '';
   const top = st.pending ? approvalCard() : statusBox();
-  const alerts = rows ? `<div class="lbl"><span>التنبيهات${active.length ? ` (${active.length})` : ''}</span>${perm}</div><div class="rows">${rows}</div>` : '';
-  return top + alerts;
+  // An unanswered pump warning gets its own big card, above the list.
+  const pumpAl = al.items.find(a => a.kind === 'pump_long' && a.active && !a.user_state);
+  const pumpHtml = pumpAl ? pumpAlertCard(pumpAl) : '';
+  const alerts = rows ? `<div class="alerts"><div class="alerts-h"><span>التنبيهات${active.length ? ` (<span class="n">${active.length}</span>)` : ''}</span>${perm}</div>${rows}</div>` : '';
+  return top + pumpHtml + alerts;
 }
 
 // New warnings: a toast on the page, and a browser notification when allowed
@@ -255,7 +353,7 @@ function forecastBlock() {
   const a = f.accuracy;
   const acc = a.hours ? `الخطأ ≈ ${fmt(a.mean_err_pct, 0)}% في آخر ${a.hours} ساعة` : 'تُقاس الدقة بعد أول ساعة كاملة';
   return `<div style="display:flex;flex-direction:column;gap:6px">
-      <div class="lbl"><span class="sub-h">التوقّع للساعات القادمة (كيلوواط)</span><span><span class="n">${fmt(f.kwh, 1)}</span> ك.و.س ≈ <span class="n">${fmt(f.jod, 2)}</span> دينار</span></div>
+      <div class="lbl"><span class="sub-h"><span class="ai-chip">AI · الطبقة 2</span> التوقّع للساعات القادمة (kW) · تقديري</span><span><span class="n">${fmt(f.kwh, 1)}</span> ك.و.س ≈ <span class="n">${fmt(f.jod, 2)}</span> دينار</span></div>
       <div class="fc">${bars}</div>
       <div class="note">${acc}</div>
     </div>`;
@@ -268,17 +366,17 @@ function bill() {
   const segs = b.segments.map((t, i) => `<div class="${i ? 'hot' : ''}" style="width:${t.width_pct}%"></div>`).join('');
   const segLabels = b.segments.map(t => `<span style="width:${t.width_pct}%">${t.fils}</span>`).join('');
   const opts = b.types.map(o => `<button data-act="tariff" data-type="${o.key}" class="${b.type === o.key ? 'sel' : ''}">${esc(o.label)}</button>`).join('');
-  const mv = m ? `<div class="note" style="color:${m.status === 'ok' ? 'var(--acc)' : 'var(--muted)'}">قياس التوفير (M&amp;V): ${esc(m.message_ar)}${m.model ? ` · CV(RMSE) ${fmt(m.model.cv_rmse_pct, 1)}%` : ''}</div>` : '';
+  const mv = m ? `<div class="note">قياس التوفير (M&amp;V): ${esc(m.message_ar)}${m.model ? ` · <span class="n">CV(RMSE) ${fmt(m.model.cv_rmse_pct, 1)}%</span>` : ''}</div>` : '';
   return `<div class="bill">
-    <div>
+    <div class="saved">
       <div class="saved-k">الموفَّر المُقاس</div>
-      <div class="saved-v">${fmt(s.jod, 3)}<small>دينار</small></div>
+      <div class="saved-v">${fmt(s.jod, 3)}<small>JD</small></div>
+      <ul class="facts">
+        <li><span>طاقة</span><span class="n">${fmt(s.kwh, 2)} kWh</span></li>
+        ${s.co2_kg === null ? '' : `<li><span>انبعاثات متجنَّبة</span><span class="n">${fmt(s.co2_kg, 2)} kg CO₂</span></li>`}
+      </ul>
+      ${mv}
     </div>
-    <ul class="facts">
-      <li><span>طاقة</span><span><span class="n">${fmt(s.kwh, 2)}</span> ك.و.س</span></li>
-      ${s.co2_kg === null ? '' : `<li><span>انبعاثات</span><span><span class="n">${fmt(s.co2_kg, 2)}</span> كغ CO₂</span></li>`}
-    </ul>
-    ${mv}
     <div class="lbl" style="margin-top:4px"><span class="sub-h">شرائح التعرفة (فلس لكل ك.و.س)</span><div class="seg">${opts}</div></div>
     <div>
       <div class="tiers">
@@ -299,13 +397,6 @@ function bill() {
 
 // ---------------- the house as a floor plan ----------------
 
-// How many columns the plan uses, so the rooms fill whole rows when possible.
-function planCols(n) {
-  if (n <= 4) return Math.max(n, 1);
-  for (const c of [4, 5, 3]) if (n % c === 0) return c;
-  return 4;
-}
-
 function devicesSection() {
   const onCount = st.devices.filter(d => d.is_on).length;
   const confirmDev = st.devices.find(d => d.id === ui.confirmId);
@@ -318,30 +409,27 @@ function devicesSection() {
       </div></div>` : '';
   const learning = st.learn ? '<div class="box" style="margin-bottom:12px">تجري إضافة جهاز من الهاتف.</div>' : '';
   const contact = WW.site === 'lab' ? 'الباب' : 'الشباك';
-  const cols = planCols(st.rooms.length);
-  const rooms = st.rooms.map((r, i) => {
+  // Rooms with waste first, then busy rooms, so the story reads from the top.
+  const order = [...st.rooms].sort((a, b) => (b.waste - a.waste) || (b.power_w - a.power_w));
+  const rooms = order.map(r => {
     const devs = st.devices.filter(d => d.room === r.id).map(d => deviceChip(d, r)).join('');
     const empty = r.occupied === false;
     const meta = [
       r.occupied === null ? '' : empty ? '<span class="empty-t">فارغة</span>' : '<span>مشغولة</span>',
-      r.temp_c == null ? '' : `<span class="n">${fmt(r.temp_c, 1)}°</span>`,
+      r.temp_c == null ? '' : `<span class="n">${fmt(r.temp_c, 1)} °C</span>`,
       r.window_open === null ? '' : `<span>${contact} ${r.window_open ? 'مفتوح' : 'مغلق'} (محاكى)</span>`,
     ].join('');
-    // On a phone the plan has 2 columns: an odd last room takes the full row.
-    const cls = (r.waste ? ' waste' : empty ? ' empty' : '') + (i === st.rooms.length - 1 && st.rooms.length % 2 ? ' odd-last' : '');
-    return `<div class="rm${cls}">
-        <div class="rm-h"><span class="rm-n">${esc(r.name)}</span><span class="rm-w">${r.power_w}<small>واط</small></span></div>
+    return `<div class="rm${r.waste ? ' waste' : empty ? ' empty' : ''}">
+        <div class="rm-h"><span class="rm-n">${esc(r.name)}</span><span class="rm-w n">${r.power_w}<small>W</small></span></div>
         <div class="rm-s">${meta}</div>
         <div class="devs">${devs || '<span class="hint">لا توجد أجهزة</span>'}</div>
       </div>`;
   });
-  const left = (cols - st.rooms.length % cols) % cols;
-  for (let i = 0; i < left; i++) rooms.push('<div class="rm filler" aria-hidden="true"></div>');
   return `
     <div class="sec-h">
-      <h2>${esc(st.site_name || 'البيت')} <span class="hint" style="font-weight:400">· يعمل ${onCount} من ${st.devices.length} أجهزة</span></h2>
+      <h2>الغرف <span class="hint">· يعمل <span class="n">${onCount}</span> من <span class="n">${st.devices.length}</span> أجهزة</span></h2>
       <div class="sec-tools">
-        <div class="key plan-key">
+        <div class="key">
           <span><i class="k-occ"></i>مشغولة</span><span><i class="k-empty"></i>فارغة</span><span><i class="k-waste"></i>فيها هدر</span>
         </div>
         <button class="btn btn-quiet btn-sm" data-act="open-plug">+ مقبس ذكي</button>
@@ -349,27 +437,33 @@ function devicesSection() {
       </div>
     </div>
     ${learning}${confirm}${commandBar()}
-    <div class="plan-grid" style="--cols:${cols}">${rooms.join('')}</div>`;
+    <div class="rooms">${rooms.join('')}</div>`;
 }
 
-// One device as a small switch inside its room. Click to turn it on or off.
+const LOCK_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" role="img" aria-label="محمي"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+// One device as a row with a switch inside its room. Click to turn it on or off.
 function deviceChip(d, room) {
   const on = d.is_on, locked = d.tier === 'T2';
+  const waiting = st.pending && st.pending.device_id === d.id;
   // "مكيّف غرفة النوم" inside the bedroom box reads better as just "مكيّف".
   const short = d.name.endsWith(' ' + room.name) ? d.name.slice(0, -room.name.length - 1) : d.name;
+  const pp = d.kind === 'pump' && on && pumpOf(d.id);
   const sub = [
-    locked ? 'محمي، يعمل دائمًا' : on ? 'يعمل' : 'مطفأ',
+    waiting ? 'بانتظار موافقتك' : '',
+    pp ? `تعمل منذ ${mmssMin(pp.running_min || 0)} · المعتاد ${pp.usual_min} د` : '',
     d.agent_off ? 'أطفأه الوكيل بموافقتك' : '',
     d.sensitive && !locked ? 'إطفاؤه يقطع تطبيق الموافقة' : '',
     !d.allow && !locked ? 'يدوي فقط' : '',
-    d.plug ? `مقبس ${d.plug.online ? 'متصل' : 'غير متصل'}` : '',
+    d.plug ? `مقبس ذكي ${d.plug.online ? 'متصل' : 'غير متصل'}` : '',
     d.added ? 'جديد' : '',
   ].filter(Boolean).join(' · ');
-  const w = on ? ` <b>${d.est_w}</b>` : '';
-  if (locked) return `<span class="d lock on" title="${esc(d.name)}: ${esc(sub)}">${esc(short)} · محمي${w}</span>`;
-  const cls = `d${on ? ' on' : ''}${d.agent_off ? ' agent' : ''}`;
-  return `<button class="${cls}" role="switch" aria-checked="${on}" data-act="toggle" data-id="${esc(d.id)}"
-      title="${esc(d.name)}: ${esc(sub)}" aria-label="${esc(d.name)}">${esc(short)}${d.agent_off ? ' · أطفأه الوكيل' : ''}${w}</button>`;
+  const w = on ? ` · <b class="n">${d.est_w} W</b>` : '';
+  if (locked) return `<div class="d lock on" title="${esc(d.name)}: محمي، يعمل دائمًا">
+      <span class="d-name">${esc(short)}${w}<small>محمي، يعمل دائمًا</small></span>${LOCK_SVG}</div>`;
+  const cls = `d${on ? ' on' : ''}${d.agent_off ? ' agent' : ''}${waiting ? ' need' : ''}${pp && pp.over ? ' need' : ''}`;
+  return `<button class="${cls}" role="switch" aria-checked="${on}" data-act="toggle" data-id="${esc(d.id)}" aria-label="${esc(d.name)}">
+      <span class="d-name">${esc(short)}${w}${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="sw" aria-hidden="true"></span></button>`;
 }
 
 // Typed or spoken orders. The server understands them, the Policy Guard checks each
@@ -449,8 +543,38 @@ function heaterPanel() {
     </div>`;
 }
 
+// Smart water pump planner: when the water arrives -> a weekly pumping window (estimated cost).
+const DAYS_AR = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
+function pumpPanel() {
+  const p = (st.pumps || [])[0];
+  if (!p) return '';
+  const u = ui.pump, r = u.res;
+  if (!u.init) { u.init = true; u.days = p.days ? p.days.split('').map(Number) : [2, 5]; u.part = p.part || 'morning'; u.max = p.max_min; }
+  const days = DAYS_AR.map((n, i) => `<button class="chip${u.days.includes(i) ? ' sel' : ''}" data-act="pump-day" data-i="${i}" aria-pressed="${u.days.includes(i)}">${n}</button>`).join('');
+  const parts = [['morning', 'صباحًا'], ['noon', 'ظهرًا'], ['evening', 'مساءً']].map(([k, l]) =>
+    `<button class="chip${u.part === k ? ' sel' : ''}" data-act="pump-part" data-k="${k}" aria-pressed="${u.part === k}">${l}</button>`).join('');
+  const plan = !r ? '' : `<div class="sub-box" style="gap:6px">
+      <b style="color:var(--ink)">${esc(r.days_text)} · <span class="n">${r.on_time}–${r.off_time}</span> (<span class="n">${r.run_min}</span> دقيقة)</b>
+      <span>${esc(r.why)}</span>
+      <span>التكلفة أسبوعيًا <b class="n">≈ ${fmt(r.estimate_week.jod, 2)} JD</b> · <span class="n">≈ ${fmt(r.estimate_week.kwh, 1)} kWh</span> <span class="hint">تقديري، غير مُقاس</span></span>
+      <span style="color:var(--good)">راجعه حارس السياسات: ${esc(r.guard)}</span>
+      <div style="display:flex;gap:8px;margin-top:4px"><button class="btn btn-primary btn-sm" data-act="pump-apply">نعم، طبِّقه</button><button class="btn btn-quiet btn-sm" data-act="pump-cancel">لا</button></div>
+    </div>`;
+  return `<div class="panel">
+      <span class="panel-title">مضخة خزان السطح</span>
+      <span class="hint">متى يصل الماء عادةً؟</span>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${days}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${parts}</div>
+      <label style="display:flex;align-items:center;gap:10px;font-size:14px">أقصى مدة تشغيل للجلسة
+        <input class="field n" id="pump-max" type="number" min="5" max="60" value="${esc(u.max)}" style="width:90px;height:40px;text-align:center"> دقيقة</label>
+      <button class="btn btn-quiet" data-act="pump-suggest">${u.busy ? 'جارٍ التخطيط…' : 'اقترح جدول ضخّ'}</button>
+      ${plan}
+      ${u.msg ? `<span style="color:var(--good)">${esc(u.msg)}</span>` : ''}
+    </div>`;
+}
+
 function schedSection() {
-  const heater = WWSched.state.site === WW.site ? heaterPanel() : '';
+  const heater = WWSched.state.site === WW.site ? heaterPanel() + pumpPanel() : '';
   return `${WWSched.render({ theme: 'light', layout: 'side' })}
     ${heater ? `<div class="panels" style="margin-top:12px">${heater}</div>` : ''}
 `;
@@ -601,7 +725,7 @@ function auditLog() {
       <span class="row-body"><span class="log-tier" style="color:${color(e.tier)}">${esc(tierLabel(e.tier))}</span>${esc(e.message)}</span>
     </div>`).join('') || '<div class="hint">لا توجد قرارات بعد.</div>';
   const more = st.log.length > 6 ? `<button class="btn-link" data-act="log-all">${ui.logAll ? 'اعرض أقل' : `الكل (${st.log.length})`}</button>` : '';
-  return `<div class="lbl"><span>سجل القرارات</span>${more}</div>
+  return `<div class="sec-h" style="margin-bottom:6px"><h2>سجلّ القرارات</h2>${more}</div>
     <div class="rows">${rows}</div>`;
 }
 
@@ -612,25 +736,25 @@ function updateChart() {
   const actual = st.history.map(h => h.power_w);
   const base = st.history.map(h => h.baseline_w);
   if (!chart) {
-    const mono = { family: "'JetBrains Mono', monospace", size: 11 };
+    const mono = { family: "'IBM Plex Sans Arabic', sans-serif", size: 11 };
     chart = new Chart($('chart'), {
       type: 'line',
       data: {
         labels,
         datasets: [
-          { label: 'الفعلي', data: actual, borderColor: '#12181C', borderWidth: 2, pointRadius: 0, tension: 0.25, fill: false },
+          { label: 'الفعلي', data: actual, borderColor: '#0B0B0F', borderWidth: 2.5, pointRadius: 0, tension: 0.25, fill: false },
           // The area between "without agent" and "actual" is the saving (only where the baseline is higher).
-          { label: 'دون الوكيل', data: base, borderColor: '#9AA3AB', borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0, tension: 0.25,
-            fill: { target: 0, above: 'rgba(14,106,99,0.14)', below: 'rgba(0,0,0,0)' } },
+          { label: 'دون الوكيل', data: base, borderColor: '#A3A3AD', borderDash: [6, 5], borderWidth: 1.5, pointRadius: 0, tension: 0.25,
+            fill: { target: 0, above: 'rgba(21,128,61,0.14)', below: 'rgba(0,0,0,0)' } },
         ],
       },
       options: {
         animation: false, maintainAspectRatio: false, responsive: true,
         plugins: { legend: { display: false }, tooltip: { rtl: true } },
         scales: {
-          x: { ticks: { color: '#6B767F', maxTicksLimit: 6, font: mono }, grid: { display: false }, border: { color: '#D5DBE0' } },
-          y: { beginAtZero: true, ticks: { color: '#6B767F', font: mono, maxTicksLimit: 5, callback: v => scale.unit === 'kW' ? (v / 1000).toFixed(1) : v },
-               grid: { color: '#E8ECEF' }, border: { display: false } },
+          x: { ticks: { color: '#64646E', maxTicksLimit: 6, font: mono }, grid: { display: false }, border: { color: '#E6E6EC' } },
+          y: { beginAtZero: true, ticks: { color: '#64646E', font: mono, maxTicksLimit: 5, callback: v => scale.unit === 'kW' ? (v / 1000).toFixed(1) : v },
+               grid: { color: '#EFEFF3' }, border: { display: false } },
         },
       },
     });
@@ -647,7 +771,9 @@ function updateChart() {
 function renderAll() {
   WW.render($('sites'), sitesNav());
   WW.render($('agent-status'), agentStatus());
-  WW.render($('menu-list'), menuList());
+  WW.render($('head'), head());
+  $('nav-badge').textContent = st.pending ? '1' : '';
+  document.title = (st.pending ? '(1) ' : '') + 'WattWise · الرئيسية';
   $('demo').hidden = !isSim();
   if (isSim() && (!document.activeElement || document.activeElement.id !== 'scenario-pick')) WW.render($('demo'), demoBar());
   WW.render($('kpis'), kpis());
@@ -673,13 +799,24 @@ function renderAll() {
   updateChart();
 }
 
+// If the laptop server stops answering, say it plainly (the numbers on screen are then old).
+let fails = 0;
+function lostBanner(show) {
+  let el = $('lost');
+  if (!el) { el = document.createElement('div'); el.id = 'lost'; el.className = 'lost'; el.setAttribute('role', 'alert');
+    el.textContent = 'انقطع الاتصال بخادم WattWise على اللابتوب. الأرقام المعروضة قديمة. نحاول من جديد…'; document.body.appendChild(el); }
+  el.hidden = !show;
+}
 async function refresh() {
   try {
     st = await WW.getState();
+    fails = 0; lostBanner(false);
+    $('loading').hidden = true;
     WWSched.sync(st);
     renderAll();
   } catch (e) {
     console.error(e);
+    if (++fails >= 3) lostBanner(true);
   }
 }
 
@@ -692,9 +829,11 @@ WW.onAction({
   onError: e => toast(e.message),
   ...WWSched.actions,
   scenario: d => act(() => WW.post('/scenario', { name: d.name })),
-  reset: () => { $('menu').open = false; return act(() => WW.post('/reset')); },
+  reset: () => act(() => WW.post('/reset')),
   estop: () => act(() => WW.post('/estop')),
-  phone: () => { $('menu').open = false; openPhone(); },
+  'estop-release': () => act(() => WW.post('/estop/release')),
+  phone: () => openPhone(),
+  'nav-toggle': (d, el) => { const o = document.querySelector('.side').classList.toggle('open'); el.setAttribute('aria-expanded', o); },
   approve: d => act(() => WW.post(`/approvals/${d.id}/approve`)),
   reject: d => act(() => WW.post(`/approvals/${d.id}/reject`)),
   'log-all': () => { ui.logAll = !ui.logAll; renderAll(); },
@@ -731,6 +870,21 @@ WW.onAction({
       msg: `حُفظ جدول السخّان ✓ يستهلك ≈ ${fmt(r.total.kwh, 1)} ك.و.س يوميًا (≈ ${fmt(r.total.jod, 2)} دينار، تقديري).` };
   }),
   'heater-cancel': () => { ui.heater.res = null; renderAll(); },
+  'pump-day': d => { const i = Number(d.i), a = ui.pump.days; ui.pump.days = a.includes(i) ? a.filter(x => x !== i) : [...a, i].sort(); ui.pump.res = null; renderAll(); },
+  'pump-part': d => { ui.pump.part = d.k; ui.pump.res = null; renderAll(); },
+  'pump-suggest': async () => {
+    ui.pump.busy = true; ui.pump.msg = ''; renderAll();
+    try { ui.pump.res = await WW.post('/pump/suggest', { days: ui.pump.days, part: ui.pump.part, max_min: Number(ui.pump.max) || null }); }
+    catch (e) { toast(e.message); }
+    ui.pump.busy = false; renderAll();
+  },
+  'pump-apply': () => act(async () => {
+    const r = ui.pump.res;
+    await WW.post('/pump/apply', { device_id: r.device_id, days: ui.pump.days, part: ui.pump.part, max_min: r.max_min });
+    ui.pump.res = null;
+    ui.pump.msg = `حُفظ جدول المضخة ✓ ${r.days_text} ${r.on_time}–${r.off_time}، ≈ ${fmt(r.estimate_week.jod, 2)} دينار أسبوعيًا (تقديري).`;
+  }),
+  'pump-cancel': () => { ui.pump.res = null; renderAll(); },
   why: async () => {
     ui.why.busy = true; renderAll();
     try { ui.why.res = await WW.api('GET', `/api/sites/${WW.site}/why`); } catch (e) { toast(e.message); }
@@ -792,6 +946,7 @@ document.addEventListener('input', ev => {
   if (id === 'cmd-text') ui.cmd.text = v;
   if (id === 'teach-text') ui.teach.text = v;
   if (id === 'heater-hint') ui.heater.hint = v;
+  if (id === 'pump-max') { ui.pump.max = v; ui.pump.res = null; }
   if (id === 'bill-kwh') ui.bill.kwh = v;
   if (id === 'bill-days') ui.bill.days = v;
   if (id === 'bill-amount') ui.bill.amount = v;
@@ -805,8 +960,29 @@ document.addEventListener('keydown', ev => {
 for (const id of ['more-teach', 'more-sched', 'more-analyst']) $(id).addEventListener('toggle', () => st && renderAll());
 // Remember whether the agent's plan is open (the page re-renders every second).
 document.addEventListener('toggle', ev => { if (ev.target.id === 'plan-details') ui.planOpen = ev.target.open; }, true);
-// Close the "More" menu when clicking elsewhere.
-document.addEventListener('click', ev => { if (!ev.target.closest('#menu')) $('menu').open = false; });
+// Side menu: links to the closed tools open them; the link of the section in view is highlighted.
+document.querySelectorAll('.nav a').forEach(a => a.addEventListener('click', () => document.querySelector('.side').classList.remove('open')));
+document.querySelectorAll('.nav [data-open]').forEach(a => a.addEventListener('click', () => {
+  const d = $(a.dataset.open); if (d && !d.open) d.open = true;
+}));
+$('nav-house').href = 'house.html?site=' + WW.site;
+$('nav-stage').href = 'stage.html?site=' + WW.site;
+$('nav-report').href = '/api/sites/' + WW.site + '/report';
+if ('IntersectionObserver' in window) {
+  // Highlight the menu link of the section in the middle of the screen ("الرئيسية" at the top).
+  const links = [...document.querySelectorAll('.nav a[href^="#"]')].filter(l => l.getAttribute('href') !== '#top');
+  const seen = new Set();
+  const mark = () => {
+    const hit = links.find(l => seen.has(l.getAttribute('href').slice(1)));
+    document.querySelectorAll('.nav a[href^="#"]').forEach(l =>
+      l.classList.toggle('sel', hit ? l === hit : l.getAttribute('href') === '#top'));
+  };
+  const io = new IntersectionObserver(es => {
+    for (const e of es) e.isIntersecting ? seen.add(e.target.id) : seen.delete(e.target.id);
+    mark();
+  }, { rootMargin: '-40% 0px -55% 0px' });
+  for (const l of links) { const t = $(l.getAttribute('href').slice(1)); if (t) io.observe(t); }
+}
 
 // Phone preview lives in a drawer and loads only when opened (saves polling when unused).
 function openPhone() {
@@ -819,7 +995,7 @@ function openPhone() {
   return f;
 }
 $('phone-drawer').addEventListener('click', ev => { if (ev.target.closest('[data-close]')) $('phone-drawer').hidden = true; });
-document.addEventListener('keydown', ev => { if (ev.key === 'Escape') { $('phone-drawer').hidden = true; $('menu').open = false; } });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape') $('phone-drawer').hidden = true; });
 // Show the address that is inside the QR code (for typing it by hand if needed).
 fetch('/api/connect').then(r => r.json()).then(d => { $('connect-url').textContent = d.url; }).catch(() => {});
 WW.billStatus().then(x => { ui.bill.status = x; }).catch(() => {});

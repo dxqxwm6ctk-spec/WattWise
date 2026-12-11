@@ -138,12 +138,13 @@ def ingest(conn, payload: dict) -> None:
 def commands_for(conn, site: str) -> dict:
     """What the ESP32 / simulator should do now. Polled every second."""
     require_site(site)
-    from backend import smartplugs   # late import: smartplugs imports this module
+    from backend import pump, smartplugs   # late import: they import this module
     devs = db.devices(conn, site)
     return {
         "relays": {d["id"]: bool(d["is_on"]) for d in devs},
         "setpoints": {d["id"]: d["setpoint"] for d in devs if d["setpoint"] is not None},
         "approval_pending": pending_approval(conn, site) is not None,  # buzzer + yellow LED
+        "alert_buzz": pump.buzz(conn, site),   # "forgot the pump?" warning nobody answered yet
         "estop": flag(conn, "estop", site),
         "safe_mode": flag(conn, "safe_mode", site),
         "scenario": db.get_state(conn, f"scenario:{site}", "normal"),
@@ -378,6 +379,17 @@ def emergency_stop(conn, site: str, by: str = "ui") -> None:
     set_phase(conn, site, "stopped")
 
 
+def release_estop(conn, site: str) -> None:
+    """Turn the agent back on after an emergency stop. Devices stay as they are;
+    nothing is switched until the agent asks again and a human approves."""
+    if not db.get_state(conn, f"estop:{site}", False):
+        return
+    db.set_state(conn, f"estop:{site}", False)
+    db.audit(conn, site, "OK", "human", "estop_release",
+             "أُعيد تشغيل الوكيل بعد الإيقاف الطارئ. لن يتغيّر أي جهاز قبل موافقتك.")
+    set_phase(conn, site, "normal")
+
+
 def reset_demo(conn, site: str) -> None:
     """Clear the emergency stop and the demo scenario, back to a normal house."""
     db.set_state(conn, f"estop:{site}", False)
@@ -424,6 +436,12 @@ def set_scenario(conn, site: str, name: str) -> None:
         db.audit(conn, site, "MANUAL", "human", "manual_switch", f"وُصلت السيارة بـ{evd['name']} (محاكاة).")
     if name == "bedroom_empty_window" and demo:
         db.set_device(conn, site, demo["device"], is_on=1, agent_off=AGENT_OFF_NONE)
+    if name == "pump_forgotten":
+        pd = next((d for d in db.devices(conn, site) if d["kind"] == "pump"), None)
+        if not pd:
+            raise ActionError("لا توجد مضخة ماء في هذا الموقع.")
+        db.set_device(conn, site, pd["id"], is_on=1, agent_off=AGENT_OFF_NONE)
+        db.audit(conn, site, "MANUAL", "human", "manual_switch", f"شُغّلت {pd['name']} يدويًا (محاكاة).")
     if name == "overload":   # the big loads come on together (current near the limit)
         for dev_id in config.load_sites()[site].get("overload_devices", []):
             db.set_device(conn, site, dev_id, is_on=1, agent_off=AGENT_OFF_NONE)
@@ -446,6 +464,7 @@ SCENARIOS = {
     "ev_arrives": "وصلت السيارة الكهربائية ببطارية ٣٠٪، ووصلها صاحب البيت بالشاحن.",
     "overload": "حمل زائد: السخّان والغسالة يعملان مع المكيّفات، والتيار يقترب من حد القاطع (محاكى).",
     "stranger_device": "جهاز غريب ≈ 60 واط وُصل في المطبخ، وليست له بصمة محفوظة.",
+    "pump_forgotten": "شغّل أحدهم مضخة خزان السطح يدويًا ونسيها.",
 }
 
 
@@ -486,14 +505,21 @@ def finish_learning_if_ready(conn, site: str) -> None:
     db.set_state(conn, f"learn:{site}", s)
 
 
-def add_device(conn, site: str, room: str, name: str, kind: str, allow: bool) -> dict:
+def add_device(conn, site: str, room: str, name: str, kind: str, allow: bool,
+               access: str | None = None, max_min: int | None = None) -> dict:
     s = db.get_state(conn, f"learn:{site}")
     if not s or s["status"] != "done" or s["kind"] != kind:
         raise ActionError("يجب قياس بصمة الجهاز أولًا.")
     if not db.one(conn.execute("SELECT 1 AS x FROM rooms WHERE site=? AND id=?", (site, room))):
         raise ActionError("الغرفة غير معروفة.")
+    if access not in (None, "approval", "manual", "protected"):
+        raise ActionError("اختر ما المسموح للوكيل: بموافقتك، أو يدوي فقط، أو محمي.")
     tier = KIND_TIERS.get(kind, "T1")
+    if access == "protected":
+        tier = "T2"   # the human asked for it: never switched by anyone, like a fridge
     sensitive = kind == "router"
+    if access is not None:
+        allow = access == "approval"
     allow = bool(allow) and tier == "T1" and not sensitive
     conn.execute(
         "INSERT INTO devices (site, id, name, room, kind, rated_w, tier, sensitive, allow, is_on, normal_on, "
@@ -502,6 +528,8 @@ def add_device(conn, site: str, room: str, name: str, kind: str, allow: bool) ->
          int(allow), 1, 1, 24 if kind == "ac" else None, s["learned_w"], 1, s.get("learned_pf"), 1),
     )
     db.set_state(conn, f"learn:{site}", None)
+    if kind == "pump" and max_min:
+        db.set_state(conn, f"pump:{site}:{s['device_id']}", {"max_min": int(max_min)})
     access = "T2 محمي" if tier == "T2" else ("T1 بالقائمة المسموحة" if allow else "تحكم يدوي فقط")
     room_name = db.one(conn.execute("SELECT name FROM rooms WHERE site=? AND id=?", (site, room)))["name"]
     db.audit(conn, site, "T0", "human", "device_added",
