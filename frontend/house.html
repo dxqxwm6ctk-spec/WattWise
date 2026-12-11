@@ -6,7 +6,7 @@
 <title>WattWise · البيت التفاعلي</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/fonts.css">
-<link rel="stylesheet" href="css/house.css?v=3">
+<link rel="stylesheet" href="css/house.css?v=8">
 </head>
 <body>
 <div class="hp">
@@ -24,6 +24,7 @@
       <div class="seg">
         <button class="seg-b" data-act="view" data-v="iso" id="v-iso">3D</button>
         <button class="seg-b" data-act="view" data-v="top" id="v-flat">من الأعلى</button>
+        <button class="seg-b" data-act="view" data-v="plan" id="v-plan" title="مخطّط مسطّح بسيط، أخف على الأجهزة الضعيفة">مخطّط</button>
       </div>
       <button class="tb tour-b" data-act="tour-open">▶ كيف يعمل؟</button>
       <button class="tb add-b" data-act="add-open">+ إضافة جهاز</button>
@@ -42,6 +43,8 @@
         <div class="hud-agent" id="hud-agent"></div>
       </div>
       <div class="scene" id="scene"><div class="plan" id="plan"></div><div class="pins" id="pins"></div></div>
+      <!-- The flat plan view (2D): shown instead of the 3D scene when the user picks «مخطّط». -->
+      <div class="flat" id="flat"></div>
       <div class="stage-legend">
         <span><i class="lg lg-flow"></i>تدفّق الكهرباء (السرعة = الاستهلاك)</span>
         <span><i class="lg lg-waste"></i>هدر</span>
@@ -68,6 +71,6 @@
 
 <script src="js/common.js?v=4"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
-<script type="module" src="js/house.js?v=4"></script>
+<script type="module" src="js/house.js?v=10"></script>
 </body>
 </html>

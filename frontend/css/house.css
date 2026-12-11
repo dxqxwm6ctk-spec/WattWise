@@ -265,3 +265,57 @@ body.touring .pin.spot .rl, body.touring .pin.spot .meter-in, body.touring .pin.
 .add-go[disabled] { opacity: .4; cursor: default; }
 .add-back { background: none; border: 0; color: var(--lime); font-size: 14px; cursor: pointer; font-family: inherit; align-self: flex-start; padding: 0; }
 .spin-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--lime); display: inline-block; animation: ww-pulse 1s infinite; }
+
+/* ---------- flat plan view (2D, js/house2d.js) ---------- */
+.flat { position: absolute; inset: 0; padding: 128px 10px 36px; display: none; }
+.stage.flat-on .flat { display: block; }
+.stage.flat-on .scene { visibility: hidden; }
+.stage.flat-on .flat { background: #0B0B0F; z-index: 3; }
+.stage.flat-on .stage-hud { z-index: 6; }
+.plan2d { width: 100%; height: 100%; display: block; font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif; }
+.plan2d text { text-anchor: middle; paint-order: stroke; stroke: #16161C; stroke-width: 6px; stroke-linejoin: round; }
+.plan2d .tile.waste text { stroke: #3A1512; }
+.plan2d [role=button] { cursor: pointer; }
+.plan2d [role=button]:focus { outline: none; }
+.plan2d [role=button]:focus-visible rect, .plan2d [role=button]:focus-visible .disc { stroke: var(--lime); stroke-width: 3; }
+.plan2d .tile rect { fill: #16161C; stroke: #2A2A33; stroke-width: 2; transition: fill .4s, stroke .4s; }
+.plan2d .tile:hover rect { stroke: #4A4A55; }
+.plan2d .tile.sel rect { stroke: var(--lime); }
+.plan2d .tile.waste rect { fill: #3A1512; stroke: #FF9C8A; stroke-width: 3; }
+.plan2d .tile.roof rect { fill: #111116; stroke-dasharray: 6 5; }
+.plan2d .t-name { fill: #E4E4EA; font-size: 26px; font-weight: 600; }
+.plan2d .tile.waste .t-name { fill: #FF9C8A; font-weight: 700; }
+.plan2d .t-meta { fill: #A3A3AD; font-size: 17px; }
+.plan2d .win { stroke: #FF9C8A; stroke-width: 7; stroke-dasharray: 4 4; }
+.plan2d .tank rect { fill: #1E1E26; stroke: #7CC4FF; stroke-width: 2.5; }
+.plan2d .tank .lvl { fill: #3B8AD8; stroke: none; }
+.plan2d .tank.full .lvl { fill: #FF9C8A; animation: ww-pulse 1.2s infinite; }
+/* power lines: dashes move from the meter to the device; the speed shows the power */
+.plan2d .pl { fill: none; stroke: var(--lime); stroke-width: 4; stroke-dasharray: 10 8; animation: flow2d linear infinite; opacity: .9; }
+.plan2d .pl.wait { stroke: var(--amber); }
+.plan2d .wl { fill: none; stroke: #2A3A4A; stroke-width: 4; stroke-dasharray: 6 6; }
+.plan2d .wl.on { stroke: #7CC4FF; animation: flow2d-up .6s linear infinite; }
+@keyframes flow2d { to { stroke-dashoffset: -36; } }
+@keyframes flow2d-up { to { stroke-dashoffset: 24; } }
+.plan2d .dev .disc { fill: #1E1E26; stroke: #4A4A55; stroke-width: 2.5; transition: stroke .4s; }
+.plan2d .dev.on .disc { stroke: var(--lime); }
+.plan2d .dev.wait .disc { fill: #3A2A08; stroke: var(--amber); }
+.plan2d .dev.lock .disc { stroke: #FF9C8A; }
+.plan2d .dev.sel .disc { stroke-width: 4; }
+.plan2d .dev .halo { fill: none; stroke: var(--amber); stroke-width: 2.5; animation: ww-pulse 1.2s infinite; }
+.plan2d .dev .ico .body, .plan2d .dev .ico .cage, .plan2d .dev .ico .bulb, .plan2d .dev .ico .dial { fill: #2A2A33; stroke: #6B6B78; }
+.plan2d .dev.on .ico .body, .plan2d .dev.on .ico .cage, .plan2d .dev.on .ico .dial { fill: #26223F; stroke: #C9C5FF; }
+.plan2d .dev.on .ico .bulb { fill: var(--warm); }
+.plan2d .dev.on .ico .screen { fill: #7CC4FF; }
+.plan2d .dev.wait .ico .body { fill: #FFB35C; stroke: #FFB35C; }
+.plan2d .t-dev { fill: #E4E4EA; font-size: 18px; font-weight: 600; }
+.plan2d .t-sub { fill: #A3A3AD; font-size: 17px; font-variant-numeric: tabular-nums; }
+.plan2d .dev.on .t-sub { fill: #C9C5FF; }
+.plan2d .dev.off .t-dev { fill: #8E8E9A; }
+.plan2d .t-timer { fill: #C9C5FF; font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.plan2d .t-timer.over { fill: var(--amber); }
+.plan2d .t-lock { font-size: 13px; }
+.plan2d .meter2d circle { fill: #0B0B0F; stroke: var(--lime); stroke-width: 4; }
+.plan2d .meter2d path { fill: var(--lime); }
+.plan2d .t-meter { fill: #FFFFFF; font-size: 17px; stroke: #0B0B0F; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .plan2d .pl, .plan2d .wl.on { animation: none; } }

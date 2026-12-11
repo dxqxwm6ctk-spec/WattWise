@@ -11,7 +11,8 @@
  * Works offline: no internet, no external library. Served by our own backend.
  */
 
-import { createHouse } from './house3d.js?v=2';
+import { createHouse } from './house3d.js?v=3';
+import { renderPlan } from './house2d.js?v=7';
 
 const { esc, fmt } = WW;
 const $ = id => document.getElementById(id);
@@ -21,7 +22,8 @@ let built = '';                      // signature of the drawn layout (rebuild w
 let scene3d = null;                  // the three.js scene (house3d.js)
 let pinEls = [];                     // [key, element] HTML labels glued to 3D points
 const ui = {
-  view: localGet('ww-house-view3') || 'iso',
+  // 3D, top-down, or the flat plan; ?view=plan in the link wins, then the user's last choice.
+  view: ['iso', 'top', 'plan'].includes(new URLSearchParams(location.search).get('view')) ? new URLSearchParams(location.search).get('view') : localGet('ww-house-view3') || 'iso',
   tourFocus: null,                   // the tour step the camera last flew to
   room: null, device: null,
   add: null,                         // the add-device panel state, or null when closed
@@ -112,7 +114,7 @@ function build() {
     });
   }
   scene3d.build(st, { narrow: $('scene').clientWidth < 600 });
-  scene3d.setView(ui.view, true);
+  scene3d.setView(ui.view === 'plan' ? 'iso' : ui.view, true);
   buildPins();
 }
 
@@ -125,7 +127,28 @@ function pendingDeviceId() {
 
 function update() {
   $('v-iso').classList.toggle('sel', ui.view === 'iso');
-  $('v-flat').classList.toggle('sel', ui.view !== 'iso');
+  $('v-flat').classList.toggle('sel', ui.view === 'top');
+  $('v-plan').classList.toggle('sel', ui.view === 'plan');
+  // The flat plan (2D) replaces the 3D scene; the side panels stay the same.
+  const flat = ui.view === 'plan';
+  $('stage').classList.toggle('flat-on', flat);
+  if (scene3d && scene3d.setPaused) scene3d.setPaused(flat);
+  if (flat) {
+    const icon2d = (kind, on) => `<g class="ico k-${esc(kind)}${on ? ' on' : ''}">${ICON[kind] || ICON.other}</g>`;
+    WW.render($('flat'), renderPlan(st, { pendingDevice: pendingDeviceId(), room: ui.room, device: ui.device, icon: icon2d,
+      narrow: $('stage').clientWidth < 600, kindName: KIND_AR }));
+    // Leave room for the HUD boxes on top and the legend below (both stack on a phone).
+    const hudH = ($('stage').querySelector('.stage-hud') || {}).offsetHeight || 100;
+    const legH = ($('stage').querySelector('.stage-legend') || {}).offsetHeight || 30;
+    $('flat').style.paddingTop = (hudH + 26) + 'px';
+    $('flat').style.paddingBottom = (legH + 18) + 'px';
+    // Tall enough for the whole plan at this width (its aspect comes from the SVG's viewBox).
+    const vb = ($('flat').querySelector('svg') || { viewBox: { baseVal: { width: 4, height: 3 } } }).viewBox.baseVal;
+    const planH = ($('stage').clientWidth - 20) * vb.height / Math.max(1, vb.width);
+    $('scene').style.minHeight = Math.max(560, Math.round(hudH + legH + planH + 50)) + 'px';
+  } else {
+    $('scene').style.minHeight = '';
+  }
   const pend = pendingDeviceId();
   const pendRoom = pend && (st.devices.find(d => d.id === pend) || {}).room;
   scene3d.update(st, { pendingDevice: pend, room: ui.room });
@@ -499,7 +522,7 @@ WW.onAction({
   room: d => { ui.room = d.id; ui.device = null; update(); },
   device: d => { const dev = st.devices.find(x => x.id === d.id); ui.device = d.id; ui.room = dev && dev.room; update(); },
   meter: () => { ui.tour = 2; update(); },
-  view: d => { ui.view = d.v; localSet('ww-house-view3', d.v); scene3d.setView(d.v); update(); },
+  view: d => { ui.view = d.v; localSet('ww-house-view3', d.v); if (d.v !== 'plan') scene3d.setView(d.v); update(); },
   toggle: d => {
     const dev = st.devices.find(x => x.id === d.id);
     if (!dev) return;
@@ -511,7 +534,8 @@ WW.onAction({
   'confirm-cancel': () => { ui.confirm = null; update(); },
   approve: d => act(() => WW.post(`/approvals/${d.id}/approve`), 'وافقت ✓ الريليه ينفّذ'),
   reject: d => act(() => WW.post(`/approvals/${d.id}/reject`), 'رفضت، فلم يحدث شيء'),
-  'tour-open': () => { ui.tour = 0; update(); },
+  // The guided tour moves the 3D camera, so it switches back to the 3D view.
+  'tour-open': () => { if (ui.view === 'plan') { ui.view = 'iso'; scene3d.setView('iso'); } ui.tour = 0; update(); },
   'tour-go': d => { ui.tour = Number(d.step); update(); },
   'tour-next': () => { ui.tour = Math.min(TOUR.length - 1, ui.tour + 1); update(); },
   'tour-prev': () => { ui.tour = Math.max(0, ui.tour - 1); update(); },
