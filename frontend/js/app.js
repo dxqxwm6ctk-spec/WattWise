@@ -7,7 +7,7 @@ const $ = id => document.getElementById(id);
 const OWNER = 'أهلًا 👋';   // generic greeting: no personal data
 const MAX_W = { lab: 200, building: 12000 }[WW.site] || 4000;
 const TYPES = [
-  { k: 'ac', label: 'مكيّف' }, { k: 'light', label: 'إنارة' }, { k: 'heater', label: 'مدفأة / سخّان' },
+  { k: 'pump', label: 'موتور المي' }, { k: 'ac', label: 'مكيّف' }, { k: 'light', label: 'إنارة' }, { k: 'heater', label: 'مدفأة / سخّان' },
   { k: 'tv', label: 'تلفزيون / شاشة' }, { k: 'washer', label: 'غسالة ملابس / صحون' }, { k: 'pc', label: 'كمبيوتر' },
   { k: 'router', label: 'راوتر / إنترنت' }, { k: 'fridge', label: 'ثلاجة / فريزر', locked: true },
   { k: 'medical', label: 'جهاز طبي', locked: true }, { k: 'other', label: 'جهاز آخر' },

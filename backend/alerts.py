@@ -8,6 +8,9 @@ raises short Arabic warnings for the phone app and the dashboard:
   high_power                the house uses a lot of power right now
   tier_near                 this month's kWh are close to the next, more expensive tier
   left_on                   a device has been on for too long (water heater, washer...)
+  pump_left_on              the water pump has run clearly longer than its usual tank fill
+                            (backend/pump.py). The agent also asks "turn it off?" at once,
+                            as a normal approval request: nothing is switched without Approve.
   unknown_device / anomaly  reused from anomaly detection (backend/anomaly.py)
 
 A warning may carry an action ("أطفئه؟"). Pressing it does NOT switch anything:
@@ -89,7 +92,13 @@ def check(conn, site: str, now: float | None = None) -> None:
             found[a["key"]] = a
 
     for a in found.values():
-        raise_alert(conn, site, a["key"], a["kind"], a["level"], a["title"], a["body"], a.get("device_id"), now)
+        new_id = raise_alert(conn, site, a["key"], a["kind"], a["level"], a["title"], a["body"],
+                             a.get("device_id"), now)
+        if new_id and a["kind"] == "pump_left_on":
+            try:   # the agent asks right away; the human still decides (Approve / Reject / silence)
+                act(conn, site, new_id, by="agent")
+            except actions.ActionError:
+                pass   # another approval is waiting, or the guard said no: the warning stays with its button
     # Our own keys that are no longer true get closed. Keys raised by other modules are left alone.
     for row in db.rows(conn.execute("SELECT key FROM alerts WHERE site=? AND active=1", (site,))):
         if row["key"].split(":")[0] in OWN_KEYS and row["key"] not in found:
@@ -222,14 +231,28 @@ def _anomaly(conn, site, meter, found):
 
 
 def _left_on(conn, site, meter, found):
-    """Remembers since when each device is on (site clock) and warns after LEFT_ON_LIMIT_H."""
+    """Remembers since when each device is on (site clock) and warns after LEFT_ON_LIMIT_H.
+
+    Water pumps use their own, learned limit (backend/pump.py), and each finished pump
+    run is remembered so the pump learns how long a tank fill usually takes.
+    """
+    from backend import pump   # late import: keeps this module light
     t = meter["meter_ts"]
     since = db.get_state(conn, f"on_since:{site}", {}) or {}
     out, new_since = [], {}
-    for d in db.devices(conn, site):
+    devs = db.devices(conn, site)
+    for d in devs:
+        if d["kind"] == "pump" and not d["is_on"] and d["id"] in since:
+            pump.record_run(conn, site, d["id"], (t - since[d["id"]]) / 60)
+    for d in devs:
         if not d["is_on"]:
             continue
         new_since[d["id"]] = since.get(d["id"], t)
+        if d["kind"] == "pump":
+            a = pump.left_on_alert(conn, site, d, (t - new_since[d["id"]]) / 60)
+            if a:
+                out.append(a)
+            continue
         limit_h = LEFT_ON_LIMIT_H.get(d["kind"])
         hours = (t - new_since[d["id"]]) / 3600
         if limit_h and hours >= limit_h:
@@ -248,7 +271,10 @@ OWN_KEYS = {"current", "high_power", "tier", "anomaly", "left_on"}
 
 def _can_act(conn, site: str, a: dict) -> bool:
     """Show the "أطفئه؟" button only if the agent would be allowed to propose it."""
-    if not a["device_id"] or not a["active"] or a["user_state"]:
+    if not a["device_id"] or not a["active"] or a["user_state"] == "dismissed":
+        return False
+    # "acted": its request was answered (rejected / expired). It may be asked again, if nothing is waiting.
+    if a["user_state"] == "acted" and actions.pending_approval(conn, site):
         return False
     d = db.device(conn, site, a["device_id"])
     if not d or not d["is_on"]:
@@ -287,8 +313,9 @@ def dismiss(conn, site: str, alert_id: int) -> dict:
     return {"ok": True}
 
 
-def act(conn, site: str, alert_id: int) -> dict:
-    """"أطفئه؟" was pressed: create an approval request. Nothing is switched here."""
+def act(conn, site: str, alert_id: int, by: str = "human") -> dict:
+    """"أطفئه؟" was pressed (or, for a forgotten pump, the agent asks by itself):
+    create an approval request. Nothing is switched here."""
     a = _get(conn, site, alert_id)
     if not a["device_id"]:
         raise actions.ActionError("لا يرتبط هذا التنبيه بجهاز يمكن إطفاؤه.")
@@ -317,6 +344,6 @@ def act(conn, site: str, alert_id: int) -> dict:
     approval_id = actions.request_approval(conn, site, d, False, f"إطفاء {d['name']}؟",
                                            f"{a['title']}: {a['body']}", details)
     conn.execute("UPDATE alerts SET user_state='acted' WHERE id=?", (a["id"],))
-    db.audit(conn, site, "T1", "human", "proposal",
+    db.audit(conn, site, "T1", by, "proposal",
              f"من التنبيه: طلب إطفاء {d['name']} (−{round(d['signature_w'])} واط). بانتظار الموافقة.", details)
     return {"approval_id": approval_id}

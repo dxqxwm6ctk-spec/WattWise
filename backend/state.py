@@ -5,10 +5,10 @@ import json
 import time
 
 from backend import (actions, alerts, anomaly, billing, config, connectivity, db, ev, forecast, impact, llm,
-                     mv, nilm, schedules, smartplugs, teach, weather)
+                     mv, nilm, pump, schedules, smartplugs, teach, weather)
 
 CATEGORY = {"ac": "المكيّفات", "fan": "المكيّفات", "fridge": "الثلاجة", "heater": "سخّان الماء", "ev": "شحن السيارة",
-            "light": "الإنارة"}
+            "light": "الإنارة", "pump": "موتور المي"}
 
 
 def _plan(conn, site, goal):
@@ -55,7 +55,8 @@ def build(conn, site: str) -> dict:
             "setpoint": d["setpoint"], "est_w": (round(live) if live is not None else round(d["signature_w"])) if d["is_on"] else 0,
             "signature_w": round(d["signature_w"]), "signature_measured": bool(d["signature_measured"]),
             "signature_pf": d["signature_pf"], "load_type": nilm.load_type_ar(d["signature_pf"]),
-            "added": bool(d["added"]), "agent_off": d["agent_off"],
+            "added": bool(d["added"]), "custom": bool(d["added"]) and d["id"].startswith(actions.CUSTOM_PREFIX),
+            "agent_off": d["agent_off"],
             "plug": smartplugs.public(plug_rows.get(d["id"])),
         })
 
@@ -175,6 +176,7 @@ def build(conn, site: str) -> dict:
         "comfort": {"min_c": config.COMFORT_MIN_TEMP_C, "max_c": config.COMFORT_MAX_TEMP_C},
         "automation": schedules.listing(conn, site),
         "ev": ev.status(conn, site),
+        "pumps": pump.status(conn, site),
         # Teach mode chat, saved device fingerprints and unknown-device alerts.
         "teach": teach.state(conn, site),
     }

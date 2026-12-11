@@ -12,6 +12,7 @@ import '../widgets/wizard.dart';
 import 'add_plug_wizard.dart';
 
 const deviceTypes = [
+  (k: 'pump', label: 'موتور المي', locked: false),
   (k: 'ac', label: 'مكيّف', locked: false),
   (k: 'light', label: 'إضاءة', locked: false),
   (k: 'heater', label: 'سخّان', locked: false),
@@ -281,6 +282,7 @@ class _AddDeviceWizardState extends State<AddDeviceWizard> {
   final nameCtrl = TextEditingController();
 
   static const meterKinds = [
+    (k: 'pump', label: 'موتور المي', locked: false),
     (k: 'ac', label: 'مكيّف', locked: false),
     (k: 'light', label: 'إضاءة', locked: false),
     (k: 'heater', label: 'سخّان', locked: false),

@@ -16,6 +16,7 @@ const ui = {
   confirmId: null, goalText: 'أبقِ فاتورة هذا الشهر تحت 30 دينارًا دون إزعاج أحد في البيت',
   cmd: { text: '', res: null, busy: false, msg: '' }, listening: false,
   heater: { hint: '', res: null, busy: false, msg: '' },
+  pump: { hint: '', res: null, busy: false, msg: '' },
   why: { res: null, busy: false }, rep: { text: '', busy: false },
   bill: { status: null, busy: false, res: null, msg: '', manual: false, kwh: '', days: '', amount: '' },
   teach: { room: null, text: '', busy: false, lastMsg: 0 },
@@ -73,6 +74,7 @@ function demoBar() {
       <option value="ev_arrives">وصول السيارة الكهربائية وبدء الشحن</option>
       <option value="overload">حمل زائد (تيار قريب من الحد)</option>
       <option value="stranger_device">جهاز غريب ٦٠ واط في المطبخ</option>
+      <option value="pump_forgotten">موتور المي اشتغل ونسيه أحدهم</option>
       <option value="normal">العودة إلى الوضع الطبيعي</option>
     </select>`;
 }
@@ -449,8 +451,34 @@ function heaterPanel() {
     </div>`;
 }
 
+// Smart water pump: schedule it for the water day, and it is switched off after the usual fill.
+function pumpPanel() {
+  const pm = (st.pumps || [])[0];
+  if (!pm) return '';
+  const h = ui.pump, hr = h.res;
+  const now = pm.is_on ? `يعمل منذ ${pm.on_min} دقيقة` : 'مطفأ';
+  const proposal = !hr ? '' : `<div style="display:flex;flex-direction:column;gap:8px">
+      <span>${esc(hr.reply)}</span>
+      ${hr.items.map(i => `<div class="sub-box"><span class="n" dir="ltr">${esc(i.on_time)} → ${esc(i.off_time)}</span>
+        <span>${esc(i.why)} · ${esc(hr.days_text)}</span><span class="note">${estText(i.estimate)}</span></div>`).join('')}
+      ${(hr.notes || []).map(n => `<span class="hint">${esc(n)}</span>`).join('')}
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-primary btn-sm" data-act="pump-apply">نعم، اعتمده</button>
+        <button class="btn btn-quiet btn-sm" data-act="pump-cancel">لا</button>
+      </div></div>`;
+  return `<div class="panel">
+      <span class="panel-title">موتور المي الذكي</span>
+      <span class="hint">${esc(pm.name)}: ${now} · المعتاد لتعبئة الخزان ≈ ${pm.usual_min} دقيقة${pm.usual_measured ? '' : ' (تقدير)'}. إن زاد عن ${pm.limit_min} دقيقة ننبّهك ونسألك: أطفئه؟</span>
+      <input class="field" id="pump-hint" value="${esc(h.hint)}" aria-label="متى تيجي المي؟" placeholder="متى تيجي المي؟ مثلًا: الثلاثاء والسبت الصبح">
+      <button class="btn btn-quiet" data-act="pump-suggest">${h.busy ? 'جارٍ التخطيط…' : 'اقترح جدولًا للموتور'}</button>
+      ${proposal}
+      ${h.msg ? `<span style="color:var(--acc)">${esc(h.msg)}</span>` : ''}
+    </div>`;
+}
+
 function schedSection() {
-  const heater = WWSched.state.site === WW.site ? heaterPanel() : '';
+  const mine = WWSched.state.site === WW.site;
+  const heater = mine ? heaterPanel() + pumpPanel() : '';
   return `${WWSched.render({ theme: 'light', layout: 'side' })}
     ${heater ? `<div class="panels" style="margin-top:12px">${heater}</div>` : ''}
 `;
@@ -731,6 +759,17 @@ WW.onAction({
       msg: `حُفظ جدول السخّان ✓ يستهلك ≈ ${fmt(r.total.kwh, 1)} ك.و.س يوميًا (≈ ${fmt(r.total.jod, 2)} دينار، تقديري).` };
   }),
   'heater-cancel': () => { ui.heater.res = null; renderAll(); },
+  'pump-suggest': async () => {
+    ui.pump.busy = true; ui.pump.msg = ''; renderAll();
+    try { ui.pump.res = await WW.post('/pump/suggest', { hint: ui.pump.hint }); } catch (e) { toast(e.message); }
+    ui.pump.busy = false; renderAll();
+  },
+  'pump-apply': () => act(async () => {
+    const r = ui.pump.res, i = r.items[0];
+    await WW.post('/pump/apply', { device_id: r.device_id, on_time: i.on_time, off_time: i.off_time, days: r.days.length ? r.days : null });
+    ui.pump = { hint: ui.pump.hint, res: null, busy: false, msg: `حُفظ جدول الموتور ✓ ${i.on_time} → ${i.off_time} · ${r.days_text}` };
+  }),
+  'pump-cancel': () => { ui.pump.res = null; renderAll(); },
   why: async () => {
     ui.why.busy = true; renderAll();
     try { ui.why.res = await WW.api('GET', `/api/sites/${WW.site}/why`); } catch (e) { toast(e.message); }
@@ -792,6 +831,7 @@ document.addEventListener('input', ev => {
   if (id === 'cmd-text') ui.cmd.text = v;
   if (id === 'teach-text') ui.teach.text = v;
   if (id === 'heater-hint') ui.heater.hint = v;
+  if (id === 'pump-hint') ui.pump.hint = v;
   if (id === 'bill-kwh') ui.bill.kwh = v;
   if (id === 'bill-days') ui.bill.days = v;
   if (id === 'bill-amount') ui.bill.amount = v;

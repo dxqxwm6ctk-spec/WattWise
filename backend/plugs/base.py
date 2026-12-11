@@ -22,7 +22,9 @@ TIMEOUT_S = 2.0   # a plug that does not answer in 2 s counts as offline for thi
 # Typical power per device type, used only as a first guess until the plug (or the
 # main meter) measures the real value. Also what the simulated plugs draw.
 TYPICAL_W = {"ac": 1100, "fan": 45, "light": 30, "heater": 2000, "tv": 110, "washer": 600, "pc": 180,
-             "router": 12, "fridge": 150, "medical": 80, "other": 75}
+             "router": 12, "fridge": 150, "medical": 80, "other": 75,
+             "pump": 750, "dishwasher": 1200, "microwave": 1000, "kettle": 2000, "iron": 1200, "oven": 2000,
+             "space_heater": 1500, "water_cooler": 100}
 
 
 class PlugError(Exception):

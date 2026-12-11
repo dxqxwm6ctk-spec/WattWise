@@ -20,7 +20,8 @@ const WWSched = (() => {
   const DAYS = [[6, 'سبت'], [0, 'أحد'], [1, 'إثنين'], [2, 'ثلاثاء'], [3, 'أربعاء'], [4, 'خميس'], [5, 'جمعة']];
   const ALL = [0, 1, 2, 3, 4, 5, 6];
   const PRESETS = [['كل يوم', ALL], ['أيام الدوام', [0, 1, 2, 3, 4]], ['عطلة نهاية الأسبوع', [5, 6]]];
-  const KIND_ICON = { ac: '❄️', light: '💡', tv: '📺', heater: '🔥', washer: '🧺', fan: '🌀', pc: '💻', ev: '🚗', router: '📶', fridge: '🧊', fire_alarm: '🚨', emergency_light: '🚨' };
+  const KIND_ICON = { ac: '❄️', light: '💡', tv: '📺', heater: '🔥', washer: '🧺', fan: '🌀', pc: '💻', ev: '🚗', router: '📶', fridge: '🧊', fire_alarm: '🚨', emergency_light: '🚨',
+    pump: '💧', dishwasher: '🍽️', microwave: '🍲', kettle: '☕', iron: '👕', oven: '🍞', space_heater: '♨️', water_cooler: '🚰' };
 
   const s = {
     site: SITES.some(x => x.id === WW.site) ? WW.site : 'home',

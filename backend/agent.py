@@ -61,6 +61,8 @@ def detect_waste(conn, site: str, now: float) -> list[dict]:
             continue
         if d["kind"] == "ev":   # a car charging in an empty garage is normal; handled by backend/ev.py
             continue
+        if d["kind"] == "pump":   # nobody sits next to a water pump; "left on too long" is in backend/pump.py
+            continue
         empty_s = empty_for_seconds(conn, site, d["room"], now)
         if empty_s is None or empty_s < config.WASTE_EMPTY_S:
             continue

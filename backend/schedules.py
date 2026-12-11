@@ -147,7 +147,7 @@ def add_schedule(conn, site: str, device_id: str, on_time: str | None, off_time:
     days = normalize_days(days)
     decision = policy.check_schedule(d, on_time, off_time)
     if not decision.allowed:
-        if decision.code in ("heater_too_long", "critical_load", "sensitive_device"):
+        if decision.code in ("heater_too_long", "pump_too_long", "critical_load", "sensitive_device"):
             db.audit(conn, site, "T0", "policy", "blocked", f"{decision.reason_ar} ، فلم يُحفظ الجدول.")
         raise ActionError(decision.reason_ar)
     cur = conn.execute(
