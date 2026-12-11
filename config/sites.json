@@ -11,7 +11,8 @@
         {"id": "kitchen", "name": "المطبخ", "sim": {"occupied": true, "temp_c": 26.0, "unlabeled": [{"name": "LED strip over the sink", "w": 12, "pf": 0.9}]}},
         {"id": "bath", "name": "الحمّام", "sim": {"occupied": false, "temp_c": 24.0}},
         {"id": "hall", "name": "الممر", "sim": {"occupied": false, "temp_c": 24.6}},
-        {"id": "garage", "name": "الكراج", "sim": {"occupied": false, "temp_c": 27.0}}
+        {"id": "garage", "name": "الكراج", "sim": {"occupied": false, "temp_c": 27.0}},
+        {"id": "roof", "name": "السطح", "sim": {"occupied": false, "temp_c": 29.0}}
       ],
       "devices": [
         {"id": "livingAc", "name": "مكيّف الصالون", "room": "living", "kind": "ac", "rated_w": 1150, "tier": "T1", "on": true, "setpoint": 24},
@@ -26,7 +27,8 @@
         {"id": "router", "name": "الراوتر", "room": "hall", "kind": "router", "rated_w": 12, "tier": "T1", "on": true, "sensitive": true, "allow": false},
         {"id": "fridge", "name": "الثلاجة", "room": "kitchen", "kind": "fridge", "rated_w": 140, "tier": "T2", "on": true},
         {"id": "fireAlarm", "name": "إنذار الحريق", "room": "hall", "kind": "fire_alarm", "rated_w": 3, "tier": "T2", "on": true},
-        {"id": "evCharger", "name": "شاحن السيارة الكهربائية", "room": "garage", "kind": "ev", "rated_w": 7400, "tier": "T1", "on": false}
+        {"id": "evCharger", "name": "شاحن السيارة الكهربائية", "room": "garage", "kind": "ev", "rated_w": 7400, "tier": "T1", "on": false},
+        {"id": "roofPump", "name": "مضخة خزان السطح", "room": "roof", "kind": "pump", "rated_w": 750, "tier": "T1", "on": false, "pump": {"usual_min": 20, "max_min": 30}}
       ],
       "ev": {"battery_kwh": 60, "target_soc": 80, "ready_by": "07:00", "night_price_jod_per_kwh": null, "main_breaker_w": 9200,
              "sim": {"arrive_soc": 30},

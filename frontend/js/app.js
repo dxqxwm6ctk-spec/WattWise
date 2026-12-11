@@ -76,8 +76,31 @@ function anomalyCard() {
 }
 
 // Agent warnings that are still true (high use, near the next tier, danger...).
+// "Forgot the pump?": its own dark card with a live timer, so it is not lost among other warnings.
+function pumpAlertCard() {
+  const a = ((st.alerts || {}).items || []).find(x => x.kind === 'pump_long' && x.active && !x.user_state);
+  const p = a && (st.pumps || []).find(x => x.id === a.device_id);
+  if (!p || p.running_min == null) return '';
+  const m = p.running_min, t = `${Math.floor(m)}:${String(Math.floor((m % 1) * 60)).padStart(2, '0')}`;
+  const pct = Math.min(100, p.usual_min / Math.max(m, 1) * 100).toFixed(0);
+  return `
+    <div role="alert" style="border-radius:24px;background:#111116;border:2px solid #FFB35C;padding:16px;display:flex;flex-direction:column;gap:10px;color:#C8C8D2">
+      <div style="display:flex;align-items:center;gap:12px">
+        <b class="mono" dir="ltr" style="font-size:30px;color:#FFB35C;animation:ww-pulse 1.4s infinite">${t}</b>
+        <div style="flex:1"><b style="color:#fff;font-size:17px">${esc(a.title)}</b><br><span style="font-size:12.5px">عادةً ${p.usual_min} دقيقة</span></div>
+      </div>
+      <div style="height:6px;border-radius:3px;background:#FF9C8A;overflow:hidden"><div style="height:100%;width:${pct}%;background:#7CC4FF;margin-inline-start:auto"></div></div>
+      <span style="font-size:14px;line-height:1.7">${esc(p.name)} تعمل منذ ${Math.floor(m)} دقيقة. قد يكون الخزان ممتلئًا.</span>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        ${a.can_act ? `<button data-act="alert-act" data-id="${a.id}" style="height:52px;border-radius:16px;border:0;background:#FFB35C;color:#0B0B0F;font-size:16px;font-weight:700;cursor:pointer">أطفئها؟</button>` : ''}
+        <button data-act="alert-dismiss" data-id="${a.id}" style="height:52px;border-radius:16px;border:1px solid #4A4A55;background:transparent;color:#fff;font-size:16px;font-weight:600;cursor:pointer">اتركها</button>
+      </div>
+      <span style="font-size:11.5px;color:#B4B4BE;text-align:center">«أطفئها؟» يرسل طلب موافقة، ولا نطفئها قبل ردّك.</span>
+    </div>`;
+}
+
 function alertCards() {
-  const items = ((st.alerts || {}).items || []).filter(a => a.active && !a.user_state);
+  const items = ((st.alerts || {}).items || []).filter(a => a.active && !a.user_state && a.kind !== 'pump_long');
   return items.map(a => {
     const c = a.level === 'danger' ? ['#FDECEA', '#B42318', '#B42318'] : ['#FFF3DB', '#E8B65C', '#7A4A00'];
     return `
@@ -151,6 +174,7 @@ function homeTab() {
   return `
     <div style="display:flex;flex-direction:column;gap:12px">
       ${st.pending ? approvalCard() : ''}
+      ${pumpAlertCard()}
       ${commandCard()}
       <div style="border-radius:24px;background:radial-gradient(120% 90% at 50% 0%,#1E1E26,#111116);color:#F5F5F7;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 14px 26px -18px rgba(20,20,10,0.6);animation:ww-rise .6s both">
         <div style="display:flex;align-items:center;gap:10px" dir="ltr">

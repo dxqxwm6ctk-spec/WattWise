@@ -138,12 +138,13 @@ def ingest(conn, payload: dict) -> None:
 def commands_for(conn, site: str) -> dict:
     """What the ESP32 / simulator should do now. Polled every second."""
     require_site(site)
-    from backend import smartplugs   # late import: smartplugs imports this module
+    from backend import pump, smartplugs   # late import: they import this module
     devs = db.devices(conn, site)
     return {
         "relays": {d["id"]: bool(d["is_on"]) for d in devs},
         "setpoints": {d["id"]: d["setpoint"] for d in devs if d["setpoint"] is not None},
         "approval_pending": pending_approval(conn, site) is not None,  # buzzer + yellow LED
+        "alert_buzz": pump.buzz(conn, site),   # "forgot the pump?" warning nobody answered yet
         "estop": flag(conn, "estop", site),
         "safe_mode": flag(conn, "safe_mode", site),
         "scenario": db.get_state(conn, f"scenario:{site}", "normal"),
@@ -435,6 +436,12 @@ def set_scenario(conn, site: str, name: str) -> None:
         db.audit(conn, site, "MANUAL", "human", "manual_switch", f"وُصلت السيارة بـ{evd['name']} (محاكاة).")
     if name == "bedroom_empty_window" and demo:
         db.set_device(conn, site, demo["device"], is_on=1, agent_off=AGENT_OFF_NONE)
+    if name == "pump_forgotten":
+        pd = next((d for d in db.devices(conn, site) if d["kind"] == "pump"), None)
+        if not pd:
+            raise ActionError("لا توجد مضخة ماء في هذا الموقع.")
+        db.set_device(conn, site, pd["id"], is_on=1, agent_off=AGENT_OFF_NONE)
+        db.audit(conn, site, "MANUAL", "human", "manual_switch", f"شُغّلت {pd['name']} يدويًا (محاكاة).")
     if name == "overload":   # the big loads come on together (current near the limit)
         for dev_id in config.load_sites()[site].get("overload_devices", []):
             db.set_device(conn, site, dev_id, is_on=1, agent_off=AGENT_OFF_NONE)
@@ -457,6 +464,7 @@ SCENARIOS = {
     "ev_arrives": "وصلت السيارة الكهربائية ببطارية ٣٠٪، ووصلها صاحب البيت بالشاحن.",
     "overload": "حمل زائد: السخّان والغسالة يعملان مع المكيّفات، والتيار يقترب من حد القاطع (محاكى).",
     "stranger_device": "جهاز غريب ≈ 60 واط وُصل في المطبخ، وليست له بصمة محفوظة.",
+    "pump_forgotten": "شغّل أحدهم مضخة خزان السطح يدويًا ونسيها.",
 }
 
 

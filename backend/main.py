@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import (actions, agent, alerts, assistant, bill_reader, config, connectivity, db, discovery, plugs, report,
+from backend import (actions, agent, alerts, assistant, bill_reader, config, connectivity, db, discovery, plugs, pump, report,
                      schedules, smartplugs, state, teach)
 from backend.plugs import scan as plug_scan
 
@@ -524,6 +524,26 @@ def post_heater_suggest(site: str, body: HeaterHint):
 @app.post("/api/sites/{site}/heater/apply")
 def post_heater_apply(site: str, body: HeaterWindows):
     return _run(schedules.apply_heater, site, body.device_id, body.windows)
+
+
+class PumpPlan(BaseModel):
+    days: list[int] = []          # 0 = Sunday ... 6 = Saturday: the days the water arrives
+    part: str = "morning"         # morning / noon / evening: when it usually arrives
+    max_min: int | None = None    # maximum run time per session (minutes)
+    device_id: str | None = None
+
+
+@app.post("/api/sites/{site}/pump/suggest")
+def post_pump_suggest(site: str, body: PumpPlan):
+    """A proposal only (estimated kWh / JD). Nothing is saved until /pump/apply."""
+    return _run(pump.suggest, site, body.days, body.part, body.max_min, body.device_id)
+
+
+@app.post("/api/sites/{site}/pump/apply")
+def post_pump_apply(site: str, body: PumpPlan):
+    if not body.device_id or not body.max_min:
+        raise HTTPException(400, "device_id و max_min مطلوبان.")
+    return _run(pump.apply, site, body.device_id, body.days, body.part, body.max_min)
 
 
 # ---------- web pages ----------

@@ -27,7 +27,7 @@ def reading(power_w, bedroom_occupied=True, window=False):
             {"room_id": r, "temp_c": 25.0, "light": 1200,
              "occupied": bedroom_occupied if r == "bedroom" else r in ("living", "kids", "kitchen"),
              "window_open": window and r == "bedroom"}
-            for r in ("living", "bedroom", "kids", "kitchen", "bath", "hall")
+            for r in ("living", "bedroom", "kids", "kitchen", "bath", "hall", "roof")
         ],
     }
 

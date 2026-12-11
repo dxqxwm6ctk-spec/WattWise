@@ -17,6 +17,7 @@ const ui = {
   confirmId: null, goalText: 'أبقِ فاتورة هذا الشهر تحت 30 دينارًا دون إزعاج أحد في البيت',
   cmd: { text: '', res: null, busy: false, msg: '' }, listening: false,
   heater: { hint: '', res: null, busy: false, msg: '' },
+  pump: { init: false, days: [], part: 'morning', max: 30, res: null, busy: false, msg: '' },
   why: { res: null, busy: false }, rep: { text: '', busy: false },
   bill: { status: null, busy: false, res: null, msg: '', manual: false, kwh: '', days: '', amount: '' },
   teach: { room: null, text: '', busy: false, lastMsg: 0 },
@@ -98,6 +99,7 @@ function demoBar() {
       <option value="ev_arrives">وصول السيارة الكهربائية وبدء الشحن</option>
       <option value="overload">حمل زائد (تيار قريب من الحد)</option>
       <option value="stranger_device">جهاز غريب ٦٠ واط في المطبخ</option>
+      <option value="pump_forgotten">نسيان مضخة الخزان شغّالة</option>
       <option value="normal">العودة إلى الوضع الطبيعي</option>
     </select>`;
 }
@@ -259,10 +261,46 @@ function statusBox() {
     <div><div class="status-t">${m[2]}</div><div class="status-s">${m[3]}</div></div>${restart}</div>`;
 }
 
+// Pump timer "45:12" from minutes on the site clock.
+const mmssMin = m => `${Math.floor(m)}:${String(Math.floor((m % 1) * 60)).padStart(2, '0')}`;
+const pumpOf = id => (st.pumps || []).find(p => p.id === id);
+
+// "Forgot the pump?": stands out on purpose (dark card, amber frame, a timer that turns red past
+// the usual time). "أطفئها؟" only creates an approval request.
+function pumpAlertCard(a) {
+  const p = pumpOf(a.device_id);
+  if (!p || p.running_min == null) return '';
+  const lim = Math.max(p.limit_min, p.running_min);
+  const R = 2 * Math.PI * 50;
+  const usualFrac = Math.min(1, p.usual_min / lim), runFrac = Math.min(1, p.running_min / Math.max(lim, 1));
+  return `<div class="pump-al" role="alert">
+      <div class="pump-ring" aria-hidden="true">
+        <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" class="pr-bg"/>
+          <circle cx="60" cy="60" r="50" class="pr-over" stroke-dasharray="${(R * runFrac).toFixed(1)} ${R.toFixed(1)}"/>
+          <circle cx="60" cy="60" r="50" class="pr-usual" stroke-dasharray="${(R * Math.min(usualFrac, runFrac)).toFixed(1)} ${R.toFixed(1)}"/></svg>
+        <div class="pr-t"><b class="n">${mmssMin(p.running_min)}</b><span>تعمل منذ</span></div>
+      </div>
+      <div class="pump-main">
+        <span class="pump-tag"><i></i>تعمل أطول من المعتاد</span>
+        <h2>${esc(a.title)}</h2>
+        <p>${esc(p.name)} تعمل منذ <b class="n">${Math.floor(p.running_min)}</b> دقيقة، وعادةً تأخذ <b class="n">${p.usual_min}</b>${p.usual_learned ? ' (تعلّمتُها من التشغيلات السابقة)' : ''}. قد يكون الخزان ممتلئًا والماء يفيض.</p>
+        <div class="pump-key"><span><i style="background:#7CC4FF"></i>المعتاد <span class="n">${p.usual_min} min</span></span>
+          <span><i style="background:#FF9C8A"></i>زيادة <span class="n">${Math.max(0, Math.round(p.running_min - p.usual_min))} min</span></span>
+          <span class="n">${p.watts} W</span></div>
+      </div>
+      <div class="pump-side">
+        ${a.can_act ? `<button class="btn btn-lg pump-off" data-act="alert-act" data-id="${a.id}">أطفئها؟</button>` : ''}
+        <button class="btn btn-lg pump-leave" data-act="alert-dismiss" data-id="${a.id}">اتركها</button>
+        <p>«أطفئها؟» يرسل طلب موافقة، ولا أطفئها قبل ردّك. التنبيه وصل للهاتف وجرس الجهاز أيضًا.</p>
+      </div>
+    </div>`;
+}
+
 function approveSection() {
   const al = st.alerts || { items: [] };
   const active = al.items.filter(a => a.active);
-  const rows = al.items.slice(0, 4).map(a => {
+  const bigPump = a => a.kind === 'pump_long' && a.active && !a.user_state;
+  const rows = al.items.filter(a => !bigPump(a)).slice(0, 4).map(a => {
     const off = !a.active || a.user_state;
     const status = !a.active ? 'انتهى' : a.user_state === 'acted' ? 'أُرسل طلب موافقة' : a.user_state === 'dismissed' ? 'تم التجاهل' : '';
     const lv = { danger: 'danger', warn: 'warn' }[a.level] || 'info';
@@ -279,8 +317,11 @@ function approveSection() {
   const perm = ('Notification' in window) && Notification.permission === 'default'
     ? '<button class="btn-link" data-act="alert-perm">فعّل إشعارات المتصفح</button>' : '';
   const top = st.pending ? approvalCard() : statusBox();
+  // An unanswered pump warning gets its own big card, above the list.
+  const pumpAl = al.items.find(a => a.kind === 'pump_long' && a.active && !a.user_state);
+  const pumpHtml = pumpAl ? pumpAlertCard(pumpAl) : '';
   const alerts = rows ? `<div class="alerts"><div class="alerts-h"><span>التنبيهات${active.length ? ` (<span class="n">${active.length}</span>)` : ''}</span>${perm}</div>${rows}</div>` : '';
-  return top + alerts;
+  return top + pumpHtml + alerts;
 }
 
 // New warnings: a toast on the page, and a browser notification when allowed
@@ -407,8 +448,10 @@ function deviceChip(d, room) {
   const waiting = st.pending && st.pending.device_id === d.id;
   // "مكيّف غرفة النوم" inside the bedroom box reads better as just "مكيّف".
   const short = d.name.endsWith(' ' + room.name) ? d.name.slice(0, -room.name.length - 1) : d.name;
+  const pp = d.kind === 'pump' && on && pumpOf(d.id);
   const sub = [
     waiting ? 'بانتظار موافقتك' : '',
+    pp ? `تعمل منذ ${mmssMin(pp.running_min || 0)} · المعتاد ${pp.usual_min} د` : '',
     d.agent_off ? 'أطفأه الوكيل بموافقتك' : '',
     d.sensitive && !locked ? 'إطفاؤه يقطع تطبيق الموافقة' : '',
     !d.allow && !locked ? 'يدوي فقط' : '',
@@ -418,7 +461,7 @@ function deviceChip(d, room) {
   const w = on ? ` · <b class="n">${d.est_w} W</b>` : '';
   if (locked) return `<div class="d lock on" title="${esc(d.name)}: محمي، يعمل دائمًا">
       <span class="d-name">${esc(short)}${w}<small>محمي، يعمل دائمًا</small></span>${LOCK_SVG}</div>`;
-  const cls = `d${on ? ' on' : ''}${d.agent_off ? ' agent' : ''}${waiting ? ' need' : ''}`;
+  const cls = `d${on ? ' on' : ''}${d.agent_off ? ' agent' : ''}${waiting ? ' need' : ''}${pp && pp.over ? ' need' : ''}`;
   return `<button class="${cls}" role="switch" aria-checked="${on}" data-act="toggle" data-id="${esc(d.id)}" aria-label="${esc(d.name)}">
       <span class="d-name">${esc(short)}${w}${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="sw" aria-hidden="true"></span></button>`;
 }
@@ -500,8 +543,38 @@ function heaterPanel() {
     </div>`;
 }
 
+// Smart water pump planner: when the water arrives -> a weekly pumping window (estimated cost).
+const DAYS_AR = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
+function pumpPanel() {
+  const p = (st.pumps || [])[0];
+  if (!p) return '';
+  const u = ui.pump, r = u.res;
+  if (!u.init) { u.init = true; u.days = p.days ? p.days.split('').map(Number) : [2, 5]; u.part = p.part || 'morning'; u.max = p.max_min; }
+  const days = DAYS_AR.map((n, i) => `<button class="chip${u.days.includes(i) ? ' sel' : ''}" data-act="pump-day" data-i="${i}" aria-pressed="${u.days.includes(i)}">${n}</button>`).join('');
+  const parts = [['morning', 'صباحًا'], ['noon', 'ظهرًا'], ['evening', 'مساءً']].map(([k, l]) =>
+    `<button class="chip${u.part === k ? ' sel' : ''}" data-act="pump-part" data-k="${k}" aria-pressed="${u.part === k}">${l}</button>`).join('');
+  const plan = !r ? '' : `<div class="sub-box" style="gap:6px">
+      <b style="color:var(--ink)">${esc(r.days_text)} · <span class="n">${r.on_time}–${r.off_time}</span> (<span class="n">${r.run_min}</span> دقيقة)</b>
+      <span>${esc(r.why)}</span>
+      <span>التكلفة أسبوعيًا <b class="n">≈ ${fmt(r.estimate_week.jod, 2)} JD</b> · <span class="n">≈ ${fmt(r.estimate_week.kwh, 1)} kWh</span> <span class="hint">تقديري، غير مُقاس</span></span>
+      <span style="color:var(--good)">راجعه حارس السياسات: ${esc(r.guard)}</span>
+      <div style="display:flex;gap:8px;margin-top:4px"><button class="btn btn-primary btn-sm" data-act="pump-apply">نعم، طبِّقه</button><button class="btn btn-quiet btn-sm" data-act="pump-cancel">لا</button></div>
+    </div>`;
+  return `<div class="panel">
+      <span class="panel-title">مضخة خزان السطح</span>
+      <span class="hint">متى يصل الماء عادةً؟</span>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${days}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${parts}</div>
+      <label style="display:flex;align-items:center;gap:10px;font-size:14px">أقصى مدة تشغيل للجلسة
+        <input class="field n" id="pump-max" type="number" min="5" max="60" value="${esc(u.max)}" style="width:90px;height:40px;text-align:center"> دقيقة</label>
+      <button class="btn btn-quiet" data-act="pump-suggest">${u.busy ? 'جارٍ التخطيط…' : 'اقترح جدول ضخّ'}</button>
+      ${plan}
+      ${u.msg ? `<span style="color:var(--good)">${esc(u.msg)}</span>` : ''}
+    </div>`;
+}
+
 function schedSection() {
-  const heater = WWSched.state.site === WW.site ? heaterPanel() : '';
+  const heater = WWSched.state.site === WW.site ? heaterPanel() + pumpPanel() : '';
   return `${WWSched.render({ theme: 'light', layout: 'side' })}
     ${heater ? `<div class="panels" style="margin-top:12px">${heater}</div>` : ''}
 `;
@@ -797,6 +870,21 @@ WW.onAction({
       msg: `حُفظ جدول السخّان ✓ يستهلك ≈ ${fmt(r.total.kwh, 1)} ك.و.س يوميًا (≈ ${fmt(r.total.jod, 2)} دينار، تقديري).` };
   }),
   'heater-cancel': () => { ui.heater.res = null; renderAll(); },
+  'pump-day': d => { const i = Number(d.i), a = ui.pump.days; ui.pump.days = a.includes(i) ? a.filter(x => x !== i) : [...a, i].sort(); ui.pump.res = null; renderAll(); },
+  'pump-part': d => { ui.pump.part = d.k; ui.pump.res = null; renderAll(); },
+  'pump-suggest': async () => {
+    ui.pump.busy = true; ui.pump.msg = ''; renderAll();
+    try { ui.pump.res = await WW.post('/pump/suggest', { days: ui.pump.days, part: ui.pump.part, max_min: Number(ui.pump.max) || null }); }
+    catch (e) { toast(e.message); }
+    ui.pump.busy = false; renderAll();
+  },
+  'pump-apply': () => act(async () => {
+    const r = ui.pump.res;
+    await WW.post('/pump/apply', { device_id: r.device_id, days: ui.pump.days, part: ui.pump.part, max_min: r.max_min });
+    ui.pump.res = null;
+    ui.pump.msg = `حُفظ جدول المضخة ✓ ${r.days_text} ${r.on_time}–${r.off_time}، ≈ ${fmt(r.estimate_week.jod, 2)} دينار أسبوعيًا (تقديري).`;
+  }),
+  'pump-cancel': () => { ui.pump.res = null; renderAll(); },
   why: async () => {
     ui.why.busy = true; renderAll();
     try { ui.why.res = await WW.api('GET', `/api/sites/${WW.site}/why`); } catch (e) { toast(e.message); }
@@ -858,6 +946,7 @@ document.addEventListener('input', ev => {
   if (id === 'cmd-text') ui.cmd.text = v;
   if (id === 'teach-text') ui.teach.text = v;
   if (id === 'heater-hint') ui.heater.hint = v;
+  if (id === 'pump-max') { ui.pump.max = v; ui.pump.res = null; }
   if (id === 'bill-kwh') ui.bill.kwh = v;
   if (id === 'bill-days') ui.bill.days = v;
   if (id === 'bill-amount') ui.bill.amount = v;

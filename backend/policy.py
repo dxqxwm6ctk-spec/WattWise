@@ -15,6 +15,7 @@ SCHEDULE = "schedule"   # a timer or daily schedule the human set up earlier
 # Schedules and timers
 MIN_WINDOW_MIN = 10          # an on/off window shorter than this is a mistake
 HEATER_MAX_WINDOW_MIN = 180  # the water heater never runs more than 3 hours in one go
+PUMP_MAX_WINDOW_MIN = 60     # the roof-tank pump never runs more than 1 hour in one go (tank overflow)
 MAX_TIMER_MIN = 720          # timers up to 12 hours
 
 
@@ -175,6 +176,9 @@ def check_schedule(device: dict, on_time: str | None, off_time: str | None) -> D
         if device.get("kind") == "heater" and w > HEATER_MAX_WINDOW_MIN:
             return Decision(False, "heater_too_long",
                             "حارس السياسات: لا يعمل السخّان أكثر من ٣ ساعات متواصلة.")
+        if device.get("kind") == "pump" and w > PUMP_MAX_WINDOW_MIN:
+            return Decision(False, "pump_too_long",
+                            "حارس السياسات: لا تعمل مضخة الماء أكثر من ساعة متواصلة (حتى لا يفيض الخزان).")
     return ok()
 
 
