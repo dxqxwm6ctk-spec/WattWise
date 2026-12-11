@@ -6,28 +6,25 @@
 <title>WattWise · شاشة العرض</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/fonts.css">
-<link rel="stylesheet" href="css/stage.css?v=1">
+<link rel="stylesheet" href="css/stage.css?v=2">
 </head>
 <body>
-<!-- Projector screen for the judges: goal -> plan -> approval on the judge's phone -> real action -> measured saving.
+<!-- Projector screen for the judges, read left to right as a story:
+     goal -> plan -> approval on the judge's phone -> measured saving.
      Everything here comes from the same /state API as the dashboard. Works with no internet. -->
 <div class="stage">
-  <header class="bar" id="bar"></header>
+  <header class="bar" id="bar"><div class="brand"><b dir="ltr">WattWise</b><small>جارٍ الاتصال بالعدّاد…</small></div></header>
   <section id="offline"></section>
-  <div class="grid">
-    <div class="col">
-      <section class="panel" id="goal"></section>
-      <section class="panel" id="plan"></section>
-    </div>
-    <div class="col">
-      <section class="panel" id="approve"></section>
-      <section class="panel" id="savings"></section>
-    </div>
+  <div class="story">
+    <section class="panel" id="goal"></section>
+    <section class="panel" id="plan"></section>
+    <section class="panel hero" id="approve"></section>
+    <section class="panel money" id="savings"></section>
   </div>
-  <section class="panel log" id="log"></section>
+  <footer class="foot" id="foot"></footer>
 </div>
 <div class="toast" id="toast"></div>
-<script src="js/common.js?v=3"></script>
-<script src="js/stage.js?v=1"></script>
+<script src="js/common.js?v=4"></script>
+<script src="js/stage.js?v=2"></script>
 </body>
 </html>

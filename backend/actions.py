@@ -378,6 +378,17 @@ def emergency_stop(conn, site: str, by: str = "ui") -> None:
     set_phase(conn, site, "stopped")
 
 
+def release_estop(conn, site: str) -> None:
+    """Turn the agent back on after an emergency stop. Devices stay as they are;
+    nothing is switched until the agent asks again and a human approves."""
+    if not db.get_state(conn, f"estop:{site}", False):
+        return
+    db.set_state(conn, f"estop:{site}", False)
+    db.audit(conn, site, "OK", "human", "estop_release",
+             "أُعيد تشغيل الوكيل بعد الإيقاف الطارئ. لن يتغيّر أي جهاز قبل موافقتك.")
+    set_phase(conn, site, "normal")
+
+
 def reset_demo(conn, site: str) -> None:
     """Clear the emergency stop and the demo scenario, back to a normal house."""
     db.set_state(conn, f"estop:{site}", False)

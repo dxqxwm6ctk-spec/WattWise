@@ -96,6 +96,16 @@ def test_estop_cancels_and_restores(conn):
     assert actions.pending_approval(conn, "home") is None
 
 
+def test_estop_release_turns_agent_back_on_without_switching(conn):
+    actions.emergency_stop(conn, "home")
+    before = {d["id"]: d["is_on"] for d in db.devices(conn, "home")}
+    actions.release_estop(conn, "home")
+    assert not actions.flag(conn, "estop", "home")
+    after = {d["id"]: d["is_on"] for d in db.devices(conn, "home")}
+    assert before == after          # releasing the stop switches nothing by itself
+    actions.release_estop(conn, "home")   # a second press does nothing
+
+
 def test_human_cannot_switch_critical_load(conn):
     with pytest.raises(actions.ActionError):
         actions.human_toggle(conn, "home", "fridge", False)

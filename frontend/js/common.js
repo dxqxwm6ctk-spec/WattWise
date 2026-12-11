@@ -57,7 +57,7 @@ const WW = (() => {
   // Gauge and odometer numbers shared by both views.
   function gauge(w, maxW) {
     const frac = Math.max(0, Math.min(1, (w || 0) / maxW));
-    const color = frac > 0.75 ? '#E8553F' : frac > 0.5 ? '#F2B544' : '#B8F04A';
+    const color = frac > 0.75 ? '#FF9C8A' : frac > 0.5 ? '#FFB35C' : '#A9A4F7';
     return { frac, color, needleDeg: (-90 + frac * 180).toFixed(1) };
   }
   function odometer(kwh) {

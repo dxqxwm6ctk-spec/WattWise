@@ -253,8 +253,10 @@ function statusBox() {
     rejected: ['', '×', 'رفضتَ الطلب، فلم يتغيّر شيء', `بقي ${dev} كما هو.`],
     expired: ['', '–', 'انتهى الوقت دون ردّ، فلم أفعل شيئًا', 'الصمت ليس موافقة.'],
   }[a.phase] || ['', '✓', 'لا طلبات الآن', 'الوكيل يراقب، ولا يوجد هدر.'];
+  const restart = a.estop && st.online
+    ? '<button class="btn btn-quiet" style="margin-inline-start:auto" data-act="estop-release">أعِد تشغيل الوكيل</button>' : '';
   return `<div class="status ${m[0]}"><span class="status-ic" aria-hidden="true">${m[1]}</span>
-    <div><div class="status-t">${m[2]}</div><div class="status-s">${m[3]}</div></div></div>`;
+    <div><div class="status-t">${m[2]}</div><div class="status-s">${m[3]}</div></div>${restart}</div>`;
 }
 
 function approveSection() {
@@ -724,13 +726,24 @@ function renderAll() {
   updateChart();
 }
 
+// If the laptop server stops answering, say it plainly (the numbers on screen are then old).
+let fails = 0;
+function lostBanner(show) {
+  let el = $('lost');
+  if (!el) { el = document.createElement('div'); el.id = 'lost'; el.className = 'lost'; el.setAttribute('role', 'alert');
+    el.textContent = 'انقطع الاتصال بخادم WattWise على اللابتوب. الأرقام المعروضة قديمة. نحاول من جديد…'; document.body.appendChild(el); }
+  el.hidden = !show;
+}
 async function refresh() {
   try {
     st = await WW.getState();
+    fails = 0; lostBanner(false);
+    $('loading').hidden = true;
     WWSched.sync(st);
     renderAll();
   } catch (e) {
     console.error(e);
+    if (++fails >= 3) lostBanner(true);
   }
 }
 
@@ -745,6 +758,7 @@ WW.onAction({
   scenario: d => act(() => WW.post('/scenario', { name: d.name })),
   reset: () => act(() => WW.post('/reset')),
   estop: () => act(() => WW.post('/estop')),
+  'estop-release': () => act(() => WW.post('/estop/release')),
   phone: () => openPhone(),
   'nav-toggle': (d, el) => { const o = document.querySelector('.side').classList.toggle('open'); el.setAttribute('aria-expanded', o); },
   approve: d => act(() => WW.post(`/approvals/${d.id}/approve`)),

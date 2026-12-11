@@ -316,6 +316,12 @@ def post_estop(site: str):
     return {"ok": True}
 
 
+@app.post("/api/sites/{site}/estop/release")
+def post_estop_release(site: str):
+    _run(actions.release_estop, site)
+    return {"ok": True}
+
+
 @app.post("/api/sites/{site}/reset")
 def post_reset(site: str):
     _run(actions.reset_demo, site)

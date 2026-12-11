@@ -96,6 +96,14 @@ h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .chip-tag.off { background: var(--info-bg); color: var(--info); }
 .chip-tag i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 
+/* loading skeleton (until the first reading arrives) and "server unreachable" banner */
+.loading { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.loading[hidden] { display: none; }
+.loading i { height: 130px; border-radius: var(--r); background: var(--seg); animation: pulse 1.6s ease-in-out infinite; }
+.lost { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 70; background: var(--red); color: #fff; padding: 12px 20px; border-radius: 14px;
+  font-weight: 600; box-shadow: 0 10px 30px -10px rgba(180,35,24,.6); max-width: calc(100vw - 32px); }
+.lost[hidden] { display: none; }
+
 /* simulator bar: clearly labelled, dashed, never mistaken for real data */
 .demo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; border: 1.5px dashed var(--field); border-radius: 16px; background: var(--soft); }
 .demo[hidden] { display: none; }
