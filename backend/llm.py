@@ -359,3 +359,72 @@ def read_reply(provider: Provider, question: str, candidates: list[dict], rooms:
     i = r.final_input
     items = [it for it in i.get("items", []) if isinstance(it, dict)]
     return {"intent": i.get("intent"), "items": items, "room_id": i.get("room_id") or ""}, r
+
+
+# ---------------- identifying a device from its power fingerprint (NILM) ----------------
+# The meter saw a step (watts + power factor) that matches no saved fingerprint.
+# The model looks at the step and its context through read-only tools and names
+# the most likely appliance in Arabic. It only names; saving a fingerprint still
+# needs the owner's "yes", and nothing here switches a device.
+
+IDENTIFY_SYSTEM = (
+    "You are the device-recognition part of WattWise, an energy agent for a home in Jordan. "
+    "One power meter measures the whole circuit. When an appliance switches on or off, the meter jumps by "
+    "that appliance's power: this step (watts and power factor PF) is its fingerprint. "
+    "PF near 1.0 means a resistive load (kettle, heater, iron, incandescent lamp); a motor or compressor "
+    "(fan, fridge, washer, pump, AC) is about 0.6-0.9; small electronics with cheap power supplies "
+    "(phone or laptop chargers, routers, LED lamps) are about 0.3-0.75. A PF marked weak or missing is unreliable. "
+    "Use the tools to read the room, the time and the devices already known, then decide what appliance "
+    "this most likely is (for example a phone on its charger, a laptop, a washing machine, a fridge, a kettle). "
+    "Give a short Arabic name, a kind, an honest confidence from 0 to 1, a second-best option, and a one-sentence "
+    "reason in simple Arabic that mentions the numbers. Do not claim certainty you do not have. "
+    "Call submit_identification once."
+)
+
+IDENTIFY_KINDS = ["light", "fan", "ac", "heater", "tv", "pc", "router", "fridge", "washer", "pump", "ev", "other"]
+
+
+def identify_tools() -> list[dict]:
+    empty = {"type": "object", "properties": {}, "required": [], "additionalProperties": False}
+    return [
+        {"name": "read_room", "description": "The room where the step was seen: name, occupancy, temperature, light, local time.",
+         "input_schema": empty},
+        {"name": "list_known_devices",
+         "description": "Devices WattWise already knows on this site (relay devices and saved fingerprints) with their watts and PF.",
+         "input_schema": empty},
+        {"name": "typical_appliances",
+         "description": "Typical watts and PF ranges of common appliances (rough nameplate values, a hint only).",
+         "input_schema": empty},
+        {"name": "submit_identification", "description": "The most likely appliance for this step.",
+         "input_schema": {
+             "type": "object",
+             "properties": {
+                 "label": {"type": "string", "description": "Short Arabic name, e.g. شاحن هاتف"},
+                 "kind": {"type": "string", "enum": IDENTIFY_KINDS},
+                 "confidence": {"type": "number"},
+                 "second_label": {"type": "string", "description": "Second-best Arabic name, or empty"},
+                 "reason_ar": {"type": "string", "description": "One simple Arabic sentence with the numbers"},
+             },
+             "required": ["label", "kind", "confidence", "second_label", "reason_ar"],
+             "additionalProperties": False}},
+    ]
+
+
+def identify_device(provider: Provider, step: dict, context: dict) -> tuple[dict | None, RunResult]:
+    """Returns {"label", "kind", "confidence", "second_label", "reason_ar"} or None (rules take over)."""
+    user = json.dumps({"step": step}, ensure_ascii=False)
+    r = provider.run(IDENTIFY_SYSTEM, user, identify_tools(), lambda name, _i: context.get(name, {}),
+                     {"submit_identification"})
+    if r.final_tool != "submit_identification":
+        return None, r
+    i = r.final_input
+    label = str(i.get("label") or "").strip()[:40]
+    if not label:
+        return None, r
+    try:
+        conf = max(0.0, min(1.0, float(i.get("confidence", 0))))
+    except (TypeError, ValueError):
+        conf = 0.0
+    return {"label": label, "kind": i.get("kind") if i.get("kind") in IDENTIFY_KINDS else "other",
+            "confidence": round(conf, 2), "second_label": str(i.get("second_label") or "").strip()[:40],
+            "reason_ar": str(i.get("reason_ar") or "").strip()[:300]}, r
