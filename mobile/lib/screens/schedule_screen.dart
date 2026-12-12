@@ -192,7 +192,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             Text('سخّان الماء الذكي', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Colors.white)),
           ]),
           const SizedBox(height: 14),
-          const Text('من أكبر الأحمال في البيت. نشغّله فقط قبل الاستحمام، ولا يزيد عن 3 ساعات متواصلة.',
+          const Text('يعمل قبل الاستحمام فقط، ولا يزيد عن 3 ساعات متواصلة.',
               style: TextStyle(fontSize: 14.5, height: 1.65, color: WW.darkBody)),
           const SizedBox(height: 14),
           const Text('متى تستحمّون؟', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white)),

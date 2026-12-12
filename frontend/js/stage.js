@@ -47,7 +47,7 @@ function bar() {
   const brainPill = `<span class="pill brain" title="${esc(brain.reason_ar)}">العقل: ${brain.mode === 'llm' ? 'نموذج AI' : 'قواعد محلية'} + حارس السياسات</span>`;
   const sim = st.source === 'simulator';
   return `
-    <div class="brand">${LOGO}<div><b dir="ltr">WattWise</b><small>${esc(st.site_name)}${sim ? ' · بيانات محاكاة' : ' · قراءات حقيقية'}</small></div></div>
+    <div class="brand">${LOGO}<div><b dir="ltr">WattWise</b><small>${esc(st.site_name)}${sim ? ' · بيانات محاكاة' : ' · جهاز حقيقي'}</small></div></div>
     <span class="grow"></span>
     ${netPill}${meterPill}${brainPill}
     <button class="estop" data-act="estop">${POWER}إيقاف طارئ</button>`;
@@ -60,7 +60,7 @@ function offlineBanner() {
   return `
     <div class="offline">
       <div class="ttl">${NO_NET}<span>الإنترنت مقطوع منذ <span class="n">${mmss(net.since_s || 0)}</span>، وما زال <span dir="ltr">WattWise</span> يعمل</span>${net.forced ? '<span class="tag-sim">محاكاة للتجربة</span>' : ''}</div>
-      <div class="sub">الذكاء الأساسي كله يعمل على اللابتوب والشبكة المحلية: القياس، وكشف الهدر، وبطاقة الموافقة على الهاتف، والإطفاء الحقيقي، والتحقق بالعدّاد.</div>
+      <div class="sub">يعمل محليًا: القياس، كشف الهدر، الموافقة من الهاتف، الإطفاء، والتحقق بالعدّاد.</div>
       <div class="cnt">
         <div><b class="n">${w.readings ?? 0}</b><span>قراءة عدّاد محفوظة</span></div>
         <div><b class="n">${w.detections ?? 0}</b><span>حالة هدر أو استهلاك غريب</span></div>
@@ -91,10 +91,10 @@ function goalPanel() {
       <button class="send" data-act="goal">${g ? 'غيّر' : 'إرسال'}</button>
     </div>`;
   if (!g) return `${head}
-    <p class="goal-empty">أعطِ الوكيل هدفًا بكلماتك، لا سؤالًا. وهو يقسّمه إلى خطوات بنفسه.</p>
+    <p class="goal-empty">اكتب هدفًا، والوكيل يقسّمه إلى خطوات.</p>
     <span class="spacer"></span>${form}
     <div class="chips">${EXAMPLES.map(e => `<button class="chip" data-act="example" data-text="${esc(e)}">${esc(e)}</button>`).join('')}</div>
-    <div class="note">${micOk ? (offline ? 'الميكروفون في كروم يحتاج إنترنت، فاكتب الهدف. الوكيل نفسه يعمل محليًا.' : 'اضغط الميكروفون ليقول الحكم الهدف بصوته.') : 'اكتب الهدف.'}</div>`;
+    <div class="note">${micOk ? (offline ? 'الميكروفون يحتاج إنترنت، اكتب الهدف.' : 'اضغط الميكروفون ليقول الحكم الهدف بصوته.') : 'اكتب الهدف.'}</div>`;
   return `${head}
     <p class="goal-q">«${markNums(g.text)}»</p>
     <span class="spacer"></span>${form}`;
@@ -102,7 +102,7 @@ function goalPanel() {
 
 function planPanel() {
   const head = n => `<div class="step-h"><span class="dot ${n}">${n === 'done' ? '✓' : '2'}</span>الخطة</div>`;
-  if (!st.goal) return `${head('')}<p class="goal-empty muted">بانتظار هدف. فور وصوله يقسّمه الوكيل إلى خطوات هنا.</p>`;
+  if (!st.goal) return `${head('')}<p class="goal-empty muted">بانتظار هدف.</p>`;
   const all = WW.goalSteps(st);
   const track = all.map((s, i) => `<span class="${s.state}${s.state === 'active' && i === 4 ? ' wait' : ''}"></span>`).join('');
   const ci = all.findIndex(s => s.state === 'active' || s.state === 'halt');
@@ -139,7 +139,7 @@ function approvePanel() {
       <p class="ask-why">${esc(p.reason)} · يوفّر ≈ <b class="n">${fmt(p.details.saving_jod_per_hour, 3)} JD/h</b> (تقديري)</p>
       <span class="spacer"></span>
       <div class="phone-row">${PHONE}<b>الحكم يوافق أو يرفض من هاتفه</b><span class="spacer"></span><span class="qr"><img src="${qr}" alt="رمز QR لصفحة الموافقة"></span></div>
-      <p class="rule">لا ردّ = لا تنفيذ. الصمت ليس موافقة.</p>
+      <p class="rule">لا ردّ = لا تنفيذ.</p>
       <div class="backup"><button data-act="approve" data-id="${p.id}">احتياطي: موافقة من هنا</button><button data-act="reject" data-id="${p.id}">احتياطي: رفض من هنا</button></div>`];
   }
   if (last && ['approved', 'rejected', 'expired', 'blocked', 'cancelled'].includes(last.status)) {
@@ -147,11 +147,11 @@ function approvePanel() {
     const verified = (st.log || []).find(l => l.tier === 'OK' && /العدّاد أكّد/.test(l.message));
     const drop = verified && (verified.message.match(/([0-9]+)\s*واط/) || [])[1];
     const m = {
-      approved: ['ok', '✓', 'تم، وتحقّق العدّاد', `وافق الحكم، والمقبس فصل ${dev} فعليًا.`,
+      approved: ['ok', '✓', 'تم، وتحقّق العدّاد', `وافق الحكم، وأُطفئ ${dev}.`,
         drop ? `<div class="verified n">−${drop} W</div><p class="ask-why">انخفاض مُقاس بالعدّاد، يُضاف إلى التوفير.</p>` : ''],
       rejected: ['no', '×', 'رفض الحكم، فلم يتغيّر شيء', `${dev} ما زال يعمل كما هو.`, ''],
       expired: ['no', '–', 'لم يردّ أحد، فلم يحدث شيء', 'الصمت ليس موافقة.', ''],
-      blocked: ['block', '!', 'أوقفه حارس السياسات', 'قاعدة مكتوبة في الكود خارج الذكاء الاصطناعي، ولا يتجاوزها أي أمر.', ''],
+      blocked: ['block', '!', 'أوقفه حارس السياسات', 'قاعدة مكتوبة في الكود، خارج الذكاء الاصطناعي.', ''],
       cancelled: ['no', '–', 'أُلغي الطلب', 'الوضع الآمن أو الإيقاف الطارئ.', ''],
     }[last.status];
     return [m[0], `
@@ -162,7 +162,7 @@ function approvePanel() {
   }
   return ['', `
     <div class="step-h"><span class="dot">3</span>الموافقة من هاتف الحكم</div>
-    <p class="goal-empty">عندما يجد الوكيل هدرًا، تصل بطاقة موافقة إلى الهاتف. لا شيء يتغيّر قبل الردّ.</p>
+    <p class="goal-empty">عند وجود هدر تصل بطاقة موافقة إلى الهاتف.</p>
     <span class="spacer"></span>${joinBox(qr)}`];
 }
 function joinBox(qr) {

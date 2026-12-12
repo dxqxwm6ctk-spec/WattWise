@@ -45,7 +45,7 @@ class IdentifyCard extends StatelessWidget {
                 TextSpan(text: 'تغيّر العدّاد$where '),
                 TextSpan(text: _w(f['delta_w'] as num?), style: WW.mono),
                 TextSpan(text: f['ai'] == true
-                    ? '. لا توجد بصمة محفوظة تطابقه، فالذكاء الاصطناعي يحلّل الواط ومعامل القدرة والغرفة والوقت ليعرف ما هو.'
+                    ? '. لا بصمة تطابقه، فالذكاء الاصطناعي يحلّل الواط ومعامل القدرة.'
                     : '. أنتظر حتى يثبت لأقارنه بالبصمات المحفوظة.'),
               ]), style: const TextStyle(fontSize: 13, height: 1.6, color: WW.body)),
             ]),

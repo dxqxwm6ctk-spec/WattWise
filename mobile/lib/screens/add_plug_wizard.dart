@@ -158,7 +158,7 @@ class _AddPlugWizardState extends State<AddPlugWizard> {
   List<Widget> _step0() {
     final b = brandInfo;
     return [
-      ...stepHead('اختر المقبس', 'وصّل المقبس بالكهرباء وتأكد أن هاتفك على شبكة Wi-Fi نفسها. يجب أن يكون المقبس قد أُعدّ أول مرة من تطبيق الشركة.'),
+      ...stepHead('اختر المقبس', 'وصّل المقبس، وتأكّد أن الهاتف على شبكة Wi-Fi نفسها. يجب إعداده أولًا من تطبيق الشركة.'),
       if (scanning) _spinRow('جارٍ البحث في شبكة Wi-Fi…'),
       if (!scanning && found.isEmpty)
         const WWBox(radius: 16, child: Text('لم نجد مقابس على هذه الشبكة. تأكّد أن المقبس والهاتف على شبكة Wi-Fi نفسها، أو أضفه يدويًا.', style: TextStyle(fontSize: 13.5, height: 1.6, color: WW.sub))),
