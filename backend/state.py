@@ -31,6 +31,11 @@ def _history(conn, site: str, points: int = 60) -> list[dict]:
              "power_w": round(r["power_w"], 1), "baseline_w": round(r["baseline_w"], 1)} for r in rows]
 
 
+def _sensors_online(conn, site: str, now: float) -> bool:
+    row = conn.execute("SELECT MAX(ts) AS t FROM room_readings WHERE site=?", (site,)).fetchone()
+    return bool(row and row["t"]) and now - row["t"] <= config.STALE_READING_S
+
+
 def build(conn, site: str) -> dict:
     actions.require_site(site)
     site_cfg = config.load_sites()[site]
@@ -128,7 +133,11 @@ def build(conn, site: str) -> dict:
         "labels": site_cfg.get("labels", {}),
         "demo_label": (site_cfg.get("demo_waste") or {}).get("label"),
         "clock": time.strftime("%H:%M", t),
+        # "online" means the power meter is reporting. With no meter (e.g. the PZEM is being replaced)
+        # it stays False and the agent takes no automatic action; "sensors_online" says whether the
+        # room sensors (temperature, motion, light, door) are still arriving.
         "online": bool(meter) and now - meter.get("ts", 0) <= config.STALE_READING_S,
+        "sensors_online": _sensors_online(conn, site, now),
         "meter": {k: meter.get(k) for k in ("power_w", "voltage_v", "current_a", "freq_hz", "energy_kwh", "pf")},
         "history": _history(conn, site),
         "rooms": rooms,

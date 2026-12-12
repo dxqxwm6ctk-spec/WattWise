@@ -42,7 +42,8 @@ function statusCard() {
   const a = st.agent, last = st.last_approval;
   const dev = last && last.device_name ? last.device_name : 'الجهاز';
   let m;
-  if (!st.online) m = ['#B42318', '#F3C3BD', 'لا توجد قراءات', 'انقطعت القراءات، فعادت الأجهزة إلى وضعها الطبيعي دون إجراءات تلقائية.'];
+  if (!st.online && st.sensors_online) m = ['#7A4A00', '#E8B65C', 'الحساسات متصلة · بلا عدّاد', 'الحساسات تصل، لكن لا يوجد عدّاد كهرباء الآن، لذلك لا ينفّذ الوكيل أي إجراء تلقائي.'];
+  else if (!st.online) m = ['#B42318', '#F3C3BD', 'لا توجد قراءات', 'انقطعت القراءات، فعادت الأجهزة إلى وضعها الطبيعي دون إجراءات تلقائية.'];
   else if (a.estop) m = ['#B42318', '#F3C3BD', 'WattWise متوقف', 'عادت كل الأجهزة إلى وضعها الطبيعي. لن نقترح شيئًا حتى تعيد تشغيله.'];
   else if (a.safe_mode) m = ['#B42318', '#F3C3BD', 'لا يوجد اتصال', 'الراوتر مطفأ، لذا لن نطلب موافقة ولن ننفّذ شيئًا.'];
   else if (!st.goal) m = ['#7A4A00', '#E8B65C', 'بانتظار هدف', 'أعطِ الوكيل هدفًا من لوحة التحكم ليبدأ.'];
@@ -516,7 +517,7 @@ function listen() {
   recog = new SR();
   recog.lang = 'ar-JO'; recog.interimResults = false; recog.maxAlternatives = 1;
   recog.onresult = e => { ui.cmd.text = e.results[0][0].transcript; parseCommand(); };
-  recog.onerror = () => showError('الميكروفون غير متاح هنا. اكتب الأمر بدلًا من ذلك.');
+  recog.onerror = e => showError(WW.micError(e));
   recog.onend = () => { recog = null; ui.listening = false; renderAll(); };
   ui.listening = true; renderAll();
   try { recog.start(); } catch (e) { recog = null; ui.listening = false; }
