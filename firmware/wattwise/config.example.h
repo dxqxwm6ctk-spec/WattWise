@@ -19,5 +19,8 @@
 // From test 08: true if the relay LED turns on when the pin is LOW.
 #define RELAY_ACTIVE_LOW true
 
+// Demo beep: the buzzer beeps while the PZEM measures this many watts or more. 0 = off.
+#define POWER_BEEP_W 20
+
 // From test 07: the address the I2C scan printed.
 #define LCD_ADDR 0x27

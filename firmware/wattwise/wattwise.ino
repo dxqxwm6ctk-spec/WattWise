@@ -27,6 +27,9 @@
 #ifndef DEVICE_KEY
 #define DEVICE_KEY ""
 #endif
+#ifndef POWER_BEEP_W
+#define POWER_BEEP_W 0   // 0 = off
+#endif
 
 // ---- pins (see firmware/pins.md) ----
 #define PZEM_RX_PIN 16
@@ -190,6 +193,8 @@ void showStatus(bool online) {
   if (approvalPending && (millis() / 500) % 4 == 0) tone(BUZZER_PIN, 2000, 80);
   // A warning: two low beeps every 3 seconds (different from the approval beep).
   else if (alertBuzz && (millis() % 3000) < 400 && (millis() % 200) < 80) tone(BUZZER_PIN, 1200, 60);
+  // Optional demo beep: the PZEM measures POWER_BEEP_W watts or more (set in config.h, 0 = off).
+  else if (POWER_BEEP_W > 0 && !isnan(lastPower) && lastPower >= POWER_BEEP_W) tone(BUZZER_PIN, 2000, 150);
 
   lcd.setCursor(0, 0);
   char line[17];
