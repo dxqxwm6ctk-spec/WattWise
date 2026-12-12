@@ -92,7 +92,9 @@ class Reading(BaseModel):
     site: str
     source: str = "device"
     meter_ts: float | None = None
-    meter: Meter
+    # None = the device has no working meter yet (e.g. the PZEM is being replaced): room sensors are
+    # still stored, but with no meter data the agent takes no automatic action (fail-safe rule).
+    meter: Meter | None = None
     rooms: list[RoomReading] = []
     circuit: Circuit | None = None
     estop_pressed: bool = False
