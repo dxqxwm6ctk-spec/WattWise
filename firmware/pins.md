@@ -5,7 +5,7 @@ is different, change the `#define` at the top of the sketch, not the wire.
 
 | Part | ESP32 pin |
 |---|---|
-| PZEM TX -> ESP32 RX2 (through 1k / 2k divider) | GPIO16 |
+| PZEM TX -> ESP32 RX2 (direct when the PZEM is powered from 3.3V; 1k / 2k divider only if powered from 5V) | GPIO16 |
 | PZEM RX <- ESP32 TX2 | GPIO17 |
 | Relay IN1 (lamp) | GPIO26 |
 | Relay IN2 (fan) | GPIO25 |
@@ -17,3 +17,7 @@ is different, change the `#define` at the top of the sketch, not the wire.
 | Buzzer | GPIO23 |
 | LED green / yellow / red (each with 220 ohm) | GPIO18 / GPIO19 / GPIO5 |
 | LCD 1602 I2C SDA / SCL | GPIO21 / GPIO22 |
+
+## Verified on the real hardware
+- 2-channel relay module (Tongling JQC-3FF-S-Z, 10A 250VAC, JD-VCC jumper on): **active-LOW** (relay LED on when IN = LOW). Keep `RELAY_ACTIVE_LOW true`.
+- PZEM-004T-100A **V4.0** (ring CT, board printed `VCC=3.3-5.0V`): powered from **3V3**, so TX/RX are 3.3V and no divider is needed.

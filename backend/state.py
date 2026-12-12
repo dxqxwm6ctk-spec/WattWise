@@ -5,9 +5,9 @@ import json
 import time
 
 from backend import (actions, alerts, anomaly, billing, config, connectivity, db, ev, forecast, impact, llm,
-                     mv, nilm, schedules, smartplugs, teach, weather)
+                     mv, nilm, pump, schedules, smartplugs, teach, weather)
 
-CATEGORY = {"ac": "المكيّفات", "fan": "المكيّفات", "fridge": "الثلاجة", "heater": "سخّان الماء", "ev": "شحن السيارة",
+CATEGORY = {"ac": "المكيّفات", "fan": "المكيّفات", "fridge": "الثلاجة", "heater": "سخّان الماء", "pump": "مضخة الماء", "ev": "شحن السيارة",
             "light": "الإنارة"}
 
 
@@ -29,6 +29,11 @@ def _history(conn, site: str, points: int = 60) -> list[dict]:
     rows.reverse()
     return [{"t": time.strftime("%H:%M", time.localtime(r["meter_ts"])),
              "power_w": round(r["power_w"], 1), "baseline_w": round(r["baseline_w"], 1)} for r in rows]
+
+
+def _sensors_online(conn, site: str, now: float) -> bool:
+    row = conn.execute("SELECT MAX(ts) AS t FROM room_readings WHERE site=?", (site,)).fetchone()
+    return bool(row and row["t"]) and now - row["t"] <= config.STALE_READING_S
 
 
 def build(conn, site: str) -> dict:
@@ -128,7 +133,11 @@ def build(conn, site: str) -> dict:
         "labels": site_cfg.get("labels", {}),
         "demo_label": (site_cfg.get("demo_waste") or {}).get("label"),
         "clock": time.strftime("%H:%M", t),
+        # "online" means the power meter is reporting. With no meter (e.g. the PZEM is being replaced)
+        # it stays False and the agent takes no automatic action; "sensors_online" says whether the
+        # room sensors (temperature, motion, light, door) are still arriving.
         "online": bool(meter) and now - meter.get("ts", 0) <= config.STALE_READING_S,
+        "sensors_online": _sensors_online(conn, site, now),
         "meter": {k: meter.get(k) for k in ("power_w", "voltage_v", "current_a", "freq_hz", "energy_kwh", "pf")},
         "history": _history(conn, site),
         "rooms": rooms,
@@ -143,6 +152,7 @@ def build(conn, site: str) -> dict:
         "plan": _plan(conn, site, goal),
         "anomaly": anomaly.status(conn, site),
         "alerts": alerts.listing(conn, site),
+        "pumps": pump.status(conn, site),
         "forecast": forecast.cached(conn, site),
         "mv": {k: v for k, v in mv.cached(conn, site).items() if k != "series"},
         "weather": weather.cached(),

@@ -31,7 +31,7 @@ UNKNOWN_LOAD_W = 700
 # True power of a newly plugged-in device, per kind (the backend never sees this;
 # it has to measure the step on the meter, like with real hardware).
 NEW_DEVICE_W = {"ac": 1100, "light": 30, "heater": 1800, "tv": 110, "washer": 600, "pc": 180,
-                "router": 12, "fridge": 150, "medical": 80, "other": 75}
+                "router": 12, "fridge": 150, "medical": 80, "other": 75, "fan": 45, "pump": 750, "ev": 3700}
 
 # Demo "stranger_device" scenario: a small device with no saved fingerprint (unknown-device alert).
 STRANGER_W, STRANGER_PF = 60, 0.7

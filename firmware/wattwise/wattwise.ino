@@ -15,12 +15,21 @@
 
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
 #include <PZEM004Tv30.h>
 #include <DHT.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
 #include "config.h"
+
+// Older config.h files do not have these two lines yet.
+#ifndef DEVICE_KEY
+#define DEVICE_KEY ""
+#endif
+#ifndef POWER_BEEP_W
+#define POWER_BEEP_W 0   // 0 = off
+#endif
 
 // ---- pins (see firmware/pins.md) ----
 #define PZEM_RX_PIN 16
@@ -52,10 +61,23 @@ LiquidCrystal_I2C lcd(LCD_ADDR, 16, 2);
 
 // Desired relay states (true = load ON). Start in the normal state.
 bool lampOn = true, fanOn = true;
-bool approvalPending = false, agentStopped = false;
+bool approvalPending = false, agentStopped = false, alertBuzz = false;
 unsigned long lastOk = 0, lastSend = 0, lastMotion = 0, lastDht = 0;
 float tempC = NAN, humidity = NAN;
 float lastPower = NAN;
+
+// ---------- talking to the backend (local http:// or online https://) ----------
+// For the online copy (Render) SERVER_URL starts with https://. setInsecure() encrypts the traffic but
+// does not check the server certificate: simple and good enough for this student prototype.
+WiFiClientSecure tls;
+
+void beginRequest(HTTPClient& http, const String& path) {
+  String url = String(SERVER_URL) + path;
+  if (url.startsWith("https://")) http.begin(tls, url);
+  else http.begin(url);
+  http.setTimeout(8000);                                   // the cloud is slower than the laptop
+  if (strlen(DEVICE_KEY) > 0) http.addHeader("X-Device-Key", DEVICE_KEY);
+}
 
 // ---------- relays ----------
 void writeRelay(int pin, bool on) {
@@ -103,20 +125,22 @@ bool sendReading(bool estopPressed) {
   doc["source"] = "device";
   doc["estop_pressed"] = estopPressed;
 
-  JsonObject meter = doc["meter"].to<JsonObject>();
   float p = pzem.power();
   if (isnan(p)) {
-    // No answer from the PZEM: send nothing, the backend's stale-data rule goes fail-safe.
-    Serial.println("PZEM: no answer");
-    return false;
+    // No answer from the PZEM: send the room sensors only, with no "meter".
+    // The backend stores them, but with no meter data the agent takes no automatic action.
+    Serial.println("PZEM: no answer (sending sensors only)");
+    lastPower = NAN;
+  } else {
+    lastPower = p;
+    JsonObject meter = doc["meter"].to<JsonObject>();
+    meter["power_w"] = p;
+    meter["energy_kwh"] = pzem.energy();
+    meter["voltage_v"] = pzem.voltage();
+    meter["current_a"] = pzem.current();
+    meter["freq_hz"] = pzem.frequency();
+    meter["pf"] = pzem.pf();  // power factor: helps tell the lamp from the fan
   }
-  lastPower = p;
-  meter["power_w"] = p;
-  meter["energy_kwh"] = pzem.energy();
-  meter["voltage_v"] = pzem.voltage();
-  meter["current_a"] = pzem.current();
-  meter["freq_hz"] = pzem.frequency();
-  meter["pf"] = pzem.pf();  // power factor: helps tell the lamp from the fan
 
   JsonObject room = doc["rooms"].to<JsonArray>().add<JsonObject>();
   room["room_id"] = ROOM;
@@ -130,9 +154,8 @@ bool sendReading(bool estopPressed) {
   String body;
   serializeJson(doc, body);
   HTTPClient http;
-  http.begin(String(SERVER_URL) + "/api/readings");
+  beginRequest(http, "/api/readings");
   http.addHeader("Content-Type", "application/json");
-  http.setTimeout(3000);
   int code = http.POST(body);
   http.end();
   if (code != 200) Serial.printf("POST failed: %d\n", code);
@@ -142,8 +165,7 @@ bool sendReading(bool estopPressed) {
 // ---------- backend -> relay states ----------
 bool pollCommands() {
   HTTPClient http;
-  http.begin(String(SERVER_URL) + "/api/sites/" + SITE + "/commands");
-  http.setTimeout(3000);
+  beginRequest(http, String("/api/sites/") + SITE + "/commands");
   int code = http.GET();
   if (code != 200) {
     http.end();
@@ -157,6 +179,7 @@ bool pollCommands() {
   lampOn = doc["relays"]["lamp"] | true;
   fanOn = doc["relays"]["fan"] | true;
   approvalPending = doc["approval_pending"] | false;
+  alertBuzz = doc["alert_buzz"] | false;   // e.g. "forgot the pump?" warning nobody answered
   agentStopped = doc["estop"] | false;
   applyRelays();
   return true;
@@ -168,6 +191,10 @@ void showStatus(bool online) {
   digitalWrite(LED_YELLOW, approvalPending);
   digitalWrite(LED_RED, !online || agentStopped);
   if (approvalPending && (millis() / 500) % 4 == 0) tone(BUZZER_PIN, 2000, 80);
+  // A warning: two low beeps every 3 seconds (different from the approval beep).
+  else if (alertBuzz && (millis() % 3000) < 400 && (millis() % 200) < 80) tone(BUZZER_PIN, 1200, 60);
+  // Optional demo beep: the PZEM measures POWER_BEEP_W watts or more (set in config.h, 0 = off).
+  else if (POWER_BEEP_W > 0 && !isnan(lastPower) && lastPower >= POWER_BEEP_W) tone(BUZZER_PIN, 2000, 150);
 
   lcd.setCursor(0, 0);
   char line[17];
@@ -178,6 +205,7 @@ void showStatus(bool online) {
   if (agentStopped) lcd.print("STOP: agent off ");
   else if (!online) lcd.print("No server: SAFE ");
   else if (approvalPending) lcd.print("Approve on phone");
+  else if (alertBuzz) lcd.print("Warning: see app");
   else {
     snprintf(line, sizeof line, "L:%s F:%s       ", lampOn ? "on " : "off", fanOn ? "on " : "off");
     lcd.print(line);
@@ -204,6 +232,7 @@ void setup() {
   lcd.init();
   lcd.backlight();
   lcd.print("WattWise lab");
+  tls.setInsecure();
   connectWifi();
   lastOk = millis();
 }
