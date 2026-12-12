@@ -46,11 +46,13 @@ jobs:
       - name: Build iOS app (no signing)
         run: |
           set -o pipefail   # a failed xcodebuild must fail this step, even through "| tail"
+          # Optional repository secret (Settings > Secrets and variables > Actions). Empty = the user types it in the app.
+          CONTROL_KEY="${{ secrets.WATTWISE_CONTROL_KEY }}"
           SERVER="${{ github.event.inputs.server }}"
           if [ -z "$SERVER" ]; then SERVER="$DEFAULT_SERVER"; fi
           echo "Server baked into the app: $SERVER"
           # 1) Flutter writes the Xcode settings (with the server address baked in).
-          flutter build ios --release --no-codesign --config-only --dart-define=WATTWISE_SERVER="$SERVER" --dart-define=WATTWISE_SITE="${{ github.event.inputs.site || 'lab' }}"
+          flutter build ios --release --no-codesign --config-only --dart-define=WATTWISE_SERVER="$SERVER" --dart-define=WATTWISE_SITE="${{ github.event.inputs.site || 'lab' }}" --dart-define=WATTWISE_CONTROL_KEY="$CONTROL_KEY"
           # 2) Xcode builds the app (and compiles the Dart code) with signing switched off for every
           #    target. Errors are printed in the last lines below.
           cd ios
