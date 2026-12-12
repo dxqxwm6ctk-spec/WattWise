@@ -71,7 +71,7 @@ function headLine() {
   if (!st.goal) return 'أعطِ الوكيل هدفًا، وهو يتولّى الباقي';
   return { analyzing: 'الوكيل يحلّل ما يحدث الآن', executing: 'وصلت موافقتك، والوكيل ينفّذ',
     verified: 'تم، وأكّد العدّاد النتيجة', rejected: 'رفضتَ الطلب، فلم يتغيّر شيء',
-    expired: 'انتهى الوقت دون ردّك، فلم يتغيّر شيء' }[a.phase] || 'كل شيء تحت السيطرة، والوكيل يراقب';
+    expired: 'انتهى الوقت دون ردّك، فلم يتغيّر شيء' }[a.phase] || 'لا يوجد هدر الآن';
 }
 function head() {
   const days = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
@@ -79,7 +79,8 @@ function head() {
   const src = isSim()
     ? '<span class="chip-tag">بيانات محاكاة</span>'
     : st.online ? '<span class="chip-tag real"><i></i>قراءات حقيقية · ESP32 + PZEM</span>'
-      : '<span class="chip-tag off"><i></i>ESP32 + PZEM · غير متصل</span>';
+      : st.sensors_online ? '<span class="chip-tag off"><i></i>حسّاسات ESP32 · بلا عدّاد</span>'
+        : '<span class="chip-tag off"><i></i>ESP32 · غير متصل</span>';
   return `<div class="head-t">
       <p class="head-date">${days[d.getDay()]} <span class="n">${d.getDate()}/${d.getMonth() + 1}</span> · <span class="n">${esc(st.clock)}</span> · ${esc(st.site_name || '')}</p>
       <h1>${headLine()}</h1>
@@ -132,7 +133,7 @@ function anomalyBox() {
   const what = a.kind === 'extra'
     ? `العدّاد ≈ ${a.power_w} واط والمتوقع ≈ ${a.expected_w} واط: زيادة ≈ ${a.residual_w} واط مصدرها غير معروف.`
     : `العدّاد أقل من المتوقع بنحو ${-a.residual_w} واط: ربما يوجد جهاز مفصول أو معطّل.`;
-  return `<div class="box warn"><span class="box-title" style="display:flex;gap:8px;align-items:center"><span class="ai-chip">AI · الطبقة 1</span>استهلاك غير معتاد</span><span class="box-sub">${what}</span></div>`;
+  return `<div class="box warn"><span class="box-title" style="display:flex;gap:8px;align-items:center"><span class="ai-chip">AI</span>استهلاك غير معتاد</span><span class="box-sub">${what}</span></div>`;
 }
 
 // ---------------- agent column: goal ----------------
@@ -234,7 +235,7 @@ function approvalCard() {
       <div class="ask-side">
         <button class="btn btn-primary btn-lg" data-act="approve" data-id="${p.id}">موافقة</button>
         <button class="btn btn-quiet btn-lg" data-act="reject" data-id="${p.id}">رفض</button>
-        <p class="ask-foot">إن لم تردّ خلال الوقت، لن يُنفَّذ شيء.<br>الصمت ليس موافقة.</p>
+        <p class="ask-foot">إن لم تردّ خلال الوقت، لن يُنفَّذ شيء.</p>
       </div>
     </div>`;
 }
@@ -283,7 +284,7 @@ function pumpAlertCard(a) {
       <div class="pump-main">
         <span class="pump-tag"><i></i>تعمل أطول من المعتاد</span>
         <h2>${esc(a.title)}</h2>
-        <p>${esc(p.name)} تعمل منذ <b class="n">${Math.floor(p.running_min)}</b> دقيقة، وعادةً تأخذ <b class="n">${p.usual_min}</b>${p.usual_learned ? ' (تعلّمتُها من التشغيلات السابقة)' : ''}. قد يكون الخزان ممتلئًا والماء يفيض.</p>
+        <p>${esc(p.name)} تعمل منذ <b class="n">${Math.floor(p.running_min)}</b> دقيقة، وعادةً تأخذ <b class="n">${p.usual_min}</b>${p.usual_learned ? ' (من التشغيلات السابقة)' : ''}. قد يكون الخزان ممتلئًا.</p>
         <div class="pump-key"><span><i style="background:#7CC4FF"></i>المعتاد <span class="n">${p.usual_min} min</span></span>
           <span><i style="background:#FF9C8A"></i>زيادة <span class="n">${Math.max(0, Math.round(p.running_min - p.usual_min))} min</span></span>
           <span class="n">${p.watts} W</span></div>
@@ -291,7 +292,7 @@ function pumpAlertCard(a) {
       <div class="pump-side">
         ${a.can_act ? `<button class="btn btn-lg pump-off" data-act="alert-act" data-id="${a.id}">أطفئها؟</button>` : ''}
         <button class="btn btn-lg pump-leave" data-act="alert-dismiss" data-id="${a.id}">اتركها</button>
-        <p>«أطفئها؟» يرسل طلب موافقة، ولا أطفئها قبل ردّك. التنبيه وصل للهاتف وجرس الجهاز أيضًا.</p>
+        <p>«أطفئها؟» يرسل طلب موافقة فقط.</p>
       </div>
     </div>`;
 }
@@ -353,7 +354,7 @@ function forecastBlock() {
   const a = f.accuracy;
   const acc = a.hours ? `الخطأ ≈ ${fmt(a.mean_err_pct, 0)}% في آخر ${a.hours} ساعة` : 'تُقاس الدقة بعد أول ساعة كاملة';
   return `<div style="display:flex;flex-direction:column;gap:6px">
-      <div class="lbl"><span class="sub-h"><span class="ai-chip">AI · الطبقة 2</span> التوقّع للساعات القادمة (kW) · تقديري</span><span><span class="n">${fmt(f.kwh, 1)}</span> ك.و.س ≈ <span class="n">${fmt(f.jod, 2)}</span> دينار</span></div>
+      <div class="lbl"><span class="sub-h"><span class="ai-chip">AI</span> التوقّع للساعات القادمة (kW) · تقديري</span><span><span class="n">${fmt(f.kwh, 1)}</span> ك.و.س ≈ <span class="n">${fmt(f.jod, 2)}</span> دينار</span></div>
       <div class="fc">${bars}</div>
       <div class="note">${acc}</div>
     </div>`;
@@ -402,7 +403,7 @@ function devicesSection() {
   const confirmDev = st.devices.find(d => d.id === ui.confirmId);
   const confirm = confirmDev ? `<div class="box warn" style="margin-bottom:12px">
       <span class="box-title">هل تريد إطفاء ${esc(confirmDev.name)} فعلًا؟</span>
-      <span class="box-sub">سينقطع تطبيق الموافقة على الهاتف، ويدخل الوكيل الوضع الآمن: لن يطلب موافقة ولن ينفّذ أي إجراء حتى يعود الاتصال.</span>
+      <span class="box-sub">سينقطع تطبيق الموافقة، ولن ينفّذ الوكيل أي إجراء حتى يعود الاتصال.</span>
       <div style="display:flex;gap:8px;margin-top:6px">
         <button class="btn btn-quiet btn-sm" data-act="confirm-cancel">لا، اتركه</button>
         <button class="btn btn-danger btn-sm" data-act="confirm-off" data-id="${esc(confirmDev.id)}">أطفئه</button>
@@ -804,7 +805,7 @@ let fails = 0;
 function lostBanner(show) {
   let el = $('lost');
   if (!el) { el = document.createElement('div'); el.id = 'lost'; el.className = 'lost'; el.setAttribute('role', 'alert');
-    el.textContent = 'انقطع الاتصال بخادم WattWise على اللابتوب. الأرقام المعروضة قديمة. نحاول من جديد…'; document.body.appendChild(el); }
+    el.textContent = 'انقطع الاتصال بالخادم. الأرقام قديمة، نعيد المحاولة…'; document.body.appendChild(el); }
   el.hidden = !show;
 }
 async function refresh() {
@@ -911,7 +912,7 @@ WW.onAction({
   'confirm-off': d => { ui.confirmId = null; return act(() => WW.post(`/devices/${d.id}/toggle`, { on: false, confirmed: true })); },
   'confirm-cancel': () => { ui.confirmId = null; renderAll(); },
   tariff: d => act(() => WW.post('/tariff', { type: d.type })),
-  'alert-act': d => act(async () => { await WW.post(`/alerts/${d.id}/act`); toast('أُرسل طلب الموافقة. لن نطفئ شيئًا قبل موافقتك.'); }),
+  'alert-act': d => act(async () => { await WW.post(`/alerts/${d.id}/act`); toast('أُرسل طلب الموافقة.'); }),
   'alert-dismiss': d => act(() => WW.post(`/alerts/${d.id}/dismiss`)),
   'alert-perm': () => Notification.requestPermission().then(renderAll),
   // The "add device" and "add smart plug" wizards live in the phone app (js/app.js, js/plugs.js).
