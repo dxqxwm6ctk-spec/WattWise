@@ -234,3 +234,87 @@ def test_unknown_device_during_teach_is_asked_about_afterwards(conn):
     teach.say(conn, "lab", "صح")
     teach.say(conn, "lab", "لا")          # nothing saved, teach mode ends ...
     assert "ما هذا الجهاز" in chat(conn)[-1]   # ... and the AI asks about the unknown device
+
+
+# ---------- "identifying the fingerprint..." shown to the user ----------
+
+def test_ui_shows_identifying_then_the_result(conn):
+    lab(conn, 85, 0.95)
+    assert nilm.identify_state(conn, "lab")["status"] == "idle"
+    lab(conn, 145, 0.85, n=1)            # the meter just jumped, not steady yet
+    s = nilm.identify_state(conn, "lab")
+    assert s["status"] == "identifying" and s["delta_w"] == 60
+    lab(conn, 145, 0.85, n=2)            # steady: the step is complete
+    s = nilm.identify_state(conn, "lab")
+    assert s["status"] == "done" and s["outcome"] == "unknown" and s["step_w"] == 60
+
+
+def test_ui_names_the_recognised_device(conn):
+    nilm.save_fingerprint(conn, "lab", "lab", "لابتوب", "pc", 60, None)
+    lab(conn, 85, 0.95)
+    lab(conn, 145, 0.85)
+    s = nilm.identify_state(conn, "lab")
+    assert s["status"] == "done" and s["outcome"] == "recognised" and s["name"] == "لابتوب"
+
+
+def test_identifying_gives_up_quietly_after_timeout(conn):
+    lab(conn, 85, 0.95)
+    lab(conn, 145, 0.85, n=1)
+    import time
+    assert nilm.identify_state(conn, "lab", time.time() + nilm.IDENTIFY_TIMEOUT_S + 1)["status"] == "idle"
+
+
+def test_unknown_device_gets_a_named_guess():
+    assert nilm.guess(10, 0.4)[0]["label"] == "شاحن هاتف"
+    assert nilm.guess(500, 0.75)[0]["kind"] in ("washer", "pump")
+
+
+def test_ui_result_names_the_likely_device(conn):
+    lab(conn, 85, 0.95)
+    lab(conn, 150, 0.9)
+    s = nilm.identify_state(conn, "lab")
+    assert s["outcome"] == "unknown" and s["title"].startswith("غالبًا ") and s["guess"]
+
+
+# ---------- the AI (LLM) names the device; rules only when it is unavailable ----------
+
+def test_ai_names_the_unknown_device_and_ui_waits_for_it(conn, monkeypatch):
+    from backend import connectivity
+    from tests.test_llm import FakeProvider
+
+    monkeypatch.setattr(connectivity, "is_online", lambda: True)
+    answer = {"label": "شاحن هاتف", "kind": "other", "confidence": 0.7, "second_label": "راوتر",
+              "reason_ar": "قفزة صغيرة ≈ 9 واط بمعامل قدرة منخفض تشبه شاحن هاتف."}
+    fake = FakeProvider(final=("submit_identification", answer), reads=("read_room", "list_known_devices"))
+    llm.set_provider(fake)
+    try:
+        lab(conn, 85, 0.95)
+        lab(conn, 150, 0.9)
+        s = nilm.identify_state(conn, "lab")
+        assert s["status"] == "identifying" and s.get("ai")       # the AI is thinking
+        nilm._ai_jobs["lab"]["future"].result(timeout=5)
+        nilm.collect_ai(conn, "lab")
+        s = nilm.identify_state(conn, "lab")
+        assert s["status"] == "done" and s["by"] == "ai" and s["title"] == "غالبًا شاحن هاتف"
+        assert "room" in fake.seen["read_room"]                    # it used the tools
+        assert nilm.status(conn, "lab")["unknown"][0]["guess"][0]["by"] == "ai"
+        assert "شاحن هاتف" in chat(conn)[-1]
+    finally:
+        llm.set_provider(None)
+
+
+def test_ai_failure_falls_back_to_rules(conn, monkeypatch):
+    from backend import connectivity
+    from tests.test_llm import FakeProvider
+
+    monkeypatch.setattr(connectivity, "is_online", lambda: True)
+    llm.set_provider(FakeProvider(error=llm.ProviderError("down")))
+    try:
+        lab(conn, 85, 0.95)
+        lab(conn, 150, 0.9)
+        nilm._ai_jobs["lab"]["future"].exception(timeout=5)
+        nilm.collect_ai(conn, "lab")
+        s = nilm.identify_state(conn, "lab")
+        assert s["status"] == "done" and s["by"] == "rules" and s["title"].startswith("غالبًا ")
+    finally:
+        llm.set_provider(None)

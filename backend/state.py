@@ -182,6 +182,8 @@ def build(conn, site: str) -> dict:
         "breakdown": breakdown,
         "log": log,
         "learn": db.get_state(conn, f"learn:{site}"),
+        # NILM: "identifying the fingerprint..." while the meter changes, then the result.
+        "identify": nilm.identify_state(conn, site, now),
         "comfort": {"min_c": config.COMFORT_MIN_TEMP_C, "max_c": config.COMFORT_MAX_TEMP_C},
         "automation": schedules.listing(conn, site),
         "ev": ev.status(conn, site),

@@ -94,6 +94,34 @@ const WW = (() => {
     return { label, color: a.phase === 'pending' ? '#F2B544' : '#B8F04A' };
   }
 
+  // NILM: "identifying the fingerprint..." while the meter changes, then what it was.
+  // st.identify comes from backend/nilm.py identify_state(). Returns '' when there is nothing to show.
+  function identify(st) {
+    const f = st.identify;
+    if (!f || f.status === 'idle') return '';
+    const w = v => `<span class="mono" dir="ltr">${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(Math.round(v))} W</span>`;
+    const where = f.room_name ? ` في ${esc(f.room_name)}` : '';
+    if (f.status === 'identifying') {
+      return `<div class="idf busy" role="status" aria-live="polite">
+        <span class="idf-ico"><i></i><i></i><i></i></span>
+        <div class="idf-t"><b>جاري التعرّف على البصمة…</b>
+          <span>تغيّر العدّاد${where} ${w(f.delta_w)}. ${f.ai
+            ? 'لا توجد بصمة محفوظة تطابقه، فالذكاء الاصطناعي يحلّل الواط ومعامل القدرة والغرفة والوقت ليعرف ما هو.'
+            : 'أنتظر حتى يثبت لأقارنه بالبصمات المحفوظة.'}</span></div>
+        <span class="idf-bar"></span></div>`;
+    }
+    const cls = { recognised: 'ok', known: 'ok', unknown: 'unk', teach: 'ok', small: 'meh' }[f.outcome] || 'meh';
+    const mark = { ok: '✓', unk: '?', meh: '·' }[cls];
+    const pf = f.pf != null ? ` · <span class="mono" dir="ltr">PF ${fmt(f.pf, 2)}</span>` : '';
+    const took = f.took_s ? ` · خلال <span class="mono" dir="ltr">${fmt(f.took_s, 0)}</span> ث` : '';
+    const head = { recognised: 'تعرّفت على البصمة', known: 'تعرّفت على البصمة', unknown: 'جهاز بلا بصمة محفوظة',
+                   teach: 'التقطت بصمة جديدة', small: 'انتهى الفحص' }[f.outcome] || 'انتهى الفحص';
+    return `<div class="idf ${cls}" role="status" aria-live="polite">
+      <span class="idf-ico">${mark}</span>
+      <div class="idf-t"><b>${head}: ${esc(f.title)}${f.outcome === 'unknown' && f.by ? ` <small class="idf-by">${f.by === 'ai' ? 'AI' : 'قواعد'}</small>` : ''}</b>
+        <span>${w(f.step_w)}${pf}${where}${took} · ${esc(f.detail)}</span></div></div>`;
+  }
+
   // Delegated click handling: <button data-act="name" data-id="..">
   function onAction(handlers) {
     document.addEventListener('click', async ev => {
@@ -130,6 +158,6 @@ const WW = (() => {
   const billManual = m => post('/bill/manual', {
     kwh: Number(m.kwh), days: m.days ? Number(m.days) : null, amount_jod: m.amount ? Number(m.amount) : null });
 
-  return { site, api, getState, post, render, esc, fmt, gauge, odometer, goalSteps, agentLabel, onAction,
+  return { site, api, getState, post, render, esc, fmt, gauge, odometer, goalSteps, agentLabel, onAction, identify,
            billStatus, billPhoto, billManual };
 })();

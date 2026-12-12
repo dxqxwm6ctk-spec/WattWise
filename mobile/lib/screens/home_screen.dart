@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../theme.dart';
+import '../widgets/identify_card.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.st, required this.api, required this.run, required this.onApprove, required this.onReject});
@@ -20,11 +21,16 @@ class HomeScreen extends StatelessWidget {
     final pending = st['pending'] as Map<String, dynamic>?;
     final alerts = _openAlerts(st);
     final anomaly = st['anomaly'] as Map<String, dynamic>?;
+    final identify = st['identify'] as Map<String, dynamic>?;
     final showAnomaly = anomaly?['open'] == true && !alerts.any((a) => a['kind'] == 'unknown_device' || a['kind'] == 'anomaly');
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       pending != null
           ? _ApprovalCard(p: pending, onApprove: () => run(() => onApprove(pending['id'])), onReject: () => run(() => onReject(pending['id'])))
           : _StatusCard(st: st),
+      if (identify != null && identify['status'] != 'idle') ...[
+        const SizedBox(height: 14),
+        IdentifyCard(f: identify),
+      ],
       const SizedBox(height: 14),
       _SummaryCard(st: st),
       if (alerts.isNotEmpty) ...[

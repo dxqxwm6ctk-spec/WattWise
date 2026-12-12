@@ -265,3 +265,30 @@ body.touring .pin.spot .rl, body.touring .pin.spot .meter-in, body.touring .pin.
 .add-go[disabled] { opacity: .4; cursor: default; }
 .add-back { background: none; border: 0; color: var(--lime); font-size: 14px; cursor: pointer; font-family: inherit; align-self: flex-start; padding: 0; }
 .spin-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--lime); display: inline-block; animation: ww-pulse 1s infinite; }
+
+/* NILM: "identifying the fingerprint..." card (WW.identify in common.js) */
+@keyframes idf-dot { 0%, 80%, 100% { transform: scale(.5); opacity: .35 } 40% { transform: scale(1); opacity: 1 } }
+@keyframes idf-scan { from { inset-inline-start: -40% } to { inset-inline-start: 100% } }
+.idf { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; border: 1.5px solid; margin-bottom: 12px; animation: idf-in .25s ease-out; }
+@keyframes idf-in { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+.idf-ico { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 16px; }
+.idf.busy .idf-ico { display: flex; gap: 3px; justify-content: center; align-items: center; }
+.idf.busy .idf-ico i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: idf-dot 1.1s infinite ease-in-out; }
+.idf.busy .idf-ico i:nth-child(2) { animation-delay: .15s; }
+.idf.busy .idf-ico i:nth-child(3) { animation-delay: .3s; }
+.idf-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; line-height: 1.6; }
+.idf-t b { font-size: 14px; }
+.idf-bar { position: absolute; bottom: 0; height: 3px; width: 40%; border-radius: 3px; animation: idf-scan 1.4s infinite linear; }
+@media (prefers-reduced-motion: reduce) { .idf, .idf-bar, .idf.busy .idf-ico i { animation: none; } }
+.idf { margin: 8px 0 0; }
+.idf.busy { background: #1B1A2E; border-color: var(--lime); color: var(--lime); }
+.idf.busy .idf-ico { background: #26223F; }
+.idf.busy .idf-bar { background: var(--lime); }
+.idf.ok { background: #12201A; border-color: #2E6B47; color: var(--good); }
+.idf.ok .idf-ico { background: var(--good); color: var(--bg); }
+.idf.unk { background: #241C10; border-color: #6A4A1C; color: var(--amber); }
+.idf.unk .idf-ico { background: var(--amber); color: var(--bg); }
+.idf.meh { background: var(--card2); border-color: var(--line); color: var(--muted); }
+.idf.meh .idf-ico { background: var(--line); }
+.idf-t span { color: var(--soft); }
+.idf-by { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: rgba(127,127,140,.18); margin-inline-start: 6px; }

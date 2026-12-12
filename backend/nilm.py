@@ -32,9 +32,10 @@ Nothing here switches anything. Alerts are tier 0 (messages only).
 
 import math
 import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from statistics import mean
 
-from backend import config, db
+from backend import config, db, llm
 
 WINDOW = 3                 # readings per group (before / after)
 GAP_RESET_S = 5            # readings missing longer than this: start the buffer again
@@ -48,7 +49,8 @@ NOISY_UNKNOWN_MIN_W = 100  # on the noisy main meter only big unknown devices ar
 # (kind, Arabic label, watts min, watts max, pf min, pf max)
 GUESSES = [
     ("light", "مصباح LED صغير", 2, 15, 0.45, 0.95),
-    ("other", "شاحن هاتف أو راوتر", 2, 15, 0.3, 0.6),
+    ("other", "شاحن هاتف", 3, 25, 0.3, 0.62),
+    ("router", "راوتر أو مودم", 5, 15, 0.45, 0.75),
     ("light", "مصباح LED كبير", 15, 60, 0.9, 0.97),
     ("light", "لمبة عادية (توهّج أو هالوجين)", 25, 150, 0.97, 1.0),
     ("pc", "لابتوب (الشاحن)", 30, 100, 0.45, 0.75),
@@ -57,12 +59,20 @@ GUESSES = [
     ("pc", "كمبيوتر مكتبي", 100, 350, 0.88, 1.0),
     ("fridge", "ثلاجة", 80, 250, 0.6, 0.85),
     ("washer", "غسالة", 300, 900, 0.6, 0.9),
+    ("pump", "مضخة ماء", 370, 1100, 0.7, 0.85),
+    ("other", "مكنسة كهربائية", 600, 1400, 0.85, 0.95),
+    ("heater", "ميكروويف", 900, 1500, 0.88, 0.96),
     ("ac", "مكيّف", 700, 2500, 0.8, 0.96),
     ("heater", "سخّان أو غلّاية أو مكواة", 600, 3000, 0.97, 1.0),
 ]
 
+IDENTIFY_TIMEOUT_S = 10   # a change that never settles into a clean step: stop saying "identifying"
+RESULT_SHOW_S = 20         # how long the UI keeps showing the last recognition result
+
 # In-memory buffers per (site, stream): list of (ts, watts, var). Lost on restart, that is fine.
 _buffers: dict[tuple[str, str], list[tuple[float, float, float | None]]] = {}
+# Per site: what the UI shows ("identifying..." or the last result), see identify_state().
+_identify: dict[str, dict] = {}
 
 
 # ---------------- pure helpers (easy to test) ----------------
@@ -154,6 +164,10 @@ def reset_buffers(site: str | None = None) -> None:
     for d in (_buffers, _levels):
         for key in list(d):
             if site is None or key[0] == site:
+                del d[key]
+    for d in (_identify, _ai_jobs):
+        for key in list(d):
+            if site is None or key == site:
                 del d[key]
 
 
@@ -268,8 +282,12 @@ def observe(conn, site: str, payload: dict, now: float | None = None) -> None:
         if ev:
             ev.update(stream=stream, room=room, ts=now)
             _handle(conn, site, ev, changes, now)
+            _clear_identifying(site, stream)   # in case _handle gave no result
+        else:
+            _watch_change(site, stream, room, pw, precise, now)
 
     teach.check(conn, site, now)
+    collect_ai(conn, site, now)
     _recognised_waste(conn, site, now)
 
 
@@ -277,17 +295,23 @@ def _handle(conn, site: str, ev: dict, changes: list[dict], now: float) -> None:
     from backend import teach
 
     if db.get_state(conn, f"learn:{site}"):
-        return                            # the "add device" flow is measuring its own step
+        return                            # the "add device" flow is measuring its own step (its own UI)
     room = ev["room"]
     on_circuit = ev["stream"].startswith("circuit:")
 
     # 1. A known device was just switched: the step is that device.
     if any(c["room"] == room for c in changes) if on_circuit else changes:
+        recent = [c for c in changes if not on_circuit or c["room"] == room]
+        d = db.device(conn, site, recent[-1]["device_id"])
+        name = d["name"] if d else "جهاز معروف"
+        _result(site, ev, "known", f"{name} ({'اشتغل' if ev['dp'] > 0 else 'انطفأ'})",
+                "جهاز معروف تحكّمت به الريليه أو المستخدم للتو.", name)
         return
 
     # 2. The fridge compressor cycles on and off by itself. If another device switched in the
     #    same second, the step is (fridge on/off) + (that device): keep only the device's part.
     if _fridge_explains(conn, site, ev):
+        _result(site, ev, "known", "الثلاجة (دورة الضاغط)", "الضاغط يشتغل ويطفئ وحده، وهذا طبيعي.", "الثلاجة")
         return
 
     # On the noisy main meter a 60 W laptop and a 60 W stranger look the same (and pf is not
@@ -298,6 +322,9 @@ def _handle(conn, site: str, ev: dict, changes: list[dict], now: float) -> None:
             _unknown_on(conn, site, ev, now)
         elif ev["dp"] <= -NOISY_UNKNOWN_MIN_W:
             _unknown_off(conn, site, ev, now)
+        else:
+            _result(site, ev, "small", "تغيّر صغير",
+                    "العدّاد الرئيسي فيه تذبذب، فالأجهزة الصغيرة تُعرف فقط على قاطع الغرفة.")
         return
 
     # 3. A fingerprint the user saved.
@@ -318,11 +345,13 @@ def _handle(conn, site: str, ev: dict, changes: list[dict], now: float) -> None:
                      f"تعرّفت على البصمة: اشتغل {best['name']} ({room_name(conn, site, best['room'])}) ≈ {round(abs(ev['dp']))} واط.",
                      {"step_w": ev["dp"], "pf": ev["pf"], "fingerprint_id": best["id"]})
             teach.note_recognised(conn, site, best, ev)
+            _result(site, ev, "recognised", f"{best['name']} (اشتغل)", "تطابق بصمة محفوظة.", best["name"])
         elif ev["dp"] < 0 and str(best["id"]) in on:
             on.pop(str(best["id"]))
             db.audit(conn, site, "T0", "agent", "recognised_off",
                      f"تعرّفت على البصمة: انطفأ {best['name']} ({room_name(conn, site, best['room'])}).",
                      {"step_w": ev["dp"], "fingerprint_id": best["id"]})
+            _result(site, ev, "recognised", f"{best['name']} (انطفأ)", "تطابق بصمة محفوظة.", best["name"])
         db.set_state(conn, f"nilm_on:{site}", on)
         return
 
@@ -332,6 +361,7 @@ def _handle(conn, site: str, ev: dict, changes: list[dict], now: float) -> None:
         if room == t["room"]:
             if ev["dp"] > 0:
                 teach.add_candidate(conn, site, ev)
+                _result(site, ev, "teach", "جهاز جديد في وضع التعليم", "سأسألك عن اسمه بعد أن تنتهي.")
             return
         if ev["stream"] == "main":
             return                        # the teach room's devices also show on the main meter
@@ -341,6 +371,82 @@ def _handle(conn, site: str, ev: dict, changes: list[dict], now: float) -> None:
         _unknown_on(conn, site, ev, now)
     else:
         _unknown_off(conn, site, ev, now)
+
+
+# ---------------- "identifying..." for the UI ----------------
+# While the meter is changing, the UI shows "جاري التعرّف على البصمة…", then the result.
+# Kept in memory like the buffers (one backend process). Nothing here switches anything.
+
+
+def _watch_change(site: str, stream: str, room: str | None, power_w: float, precise: bool, now: float) -> None:
+    """No step yet: is the meter moving away from its last steady level?"""
+    level = _levels.get((site, stream))
+    if level is None:
+        return
+    cur = _identify.get(site)
+    if cur and cur.get("ai"):
+        return                            # the AI is still naming the last device
+    moving = abs(power_w - level[0]) >= _limits(max(power_w, level[0]), precise)[1]
+    buf = _buffers.get((site, stream), [])
+    if moving and not _steady(buf, precise):
+        if not cur or cur["status"] != "identifying" or cur["stream"] != stream:
+            _identify[site] = {"status": "identifying", "since": now, "stream": stream, "room": room,
+                               "before_w": round(level[0], 1), "now_w": round(power_w, 1),
+                               "previous": cur if cur and cur["status"] == "done" else None}
+        else:
+            cur["now_w"] = round(power_w, 1)
+    elif cur and cur["status"] == "identifying" and cur["stream"] == stream and len(buf) >= WINDOW and _steady(buf, precise):
+        _clear_identifying(site, stream)   # settled back without a real step (noise)
+
+
+def _clear_identifying(site: str, stream: str) -> None:
+    cur = _identify.get(site)
+    if cur and cur["status"] == "identifying" and cur["stream"] == stream and not cur.get("ai"):
+        if cur.get("previous"):
+            _identify[site] = cur["previous"]
+        else:
+            _identify.pop(site, None)
+
+
+def _guess_detail(g: list[dict]) -> str:
+    """Why we think so, in one line: confidence and the second guess."""
+    txt = (f"ليست له بصمة محفوظة. الذكاء الاصطناعي غير متاح الآن، فخمّنت نوعه بالقواعد من الواط ومعامل القدرة "
+           f"(ثقة {round(g[0]['confidence'] * 100)}٪)")
+    if len(g) > 1:
+        txt += f". احتمال آخر: {g[1]['label']}"
+    return txt + ". صحّحني من وضع التعليم."
+
+
+def _result(site: str, ev: dict, outcome: str, title: str, detail: str, name: str | None = None,
+            guess: list[dict] | None = None, by: str = "rules") -> None:
+    """Remember what the last step turned out to be, for the UI."""
+    cur = _identify.get(site) or {}
+    started = cur.get("since") if cur.get("status") == "identifying" else None
+    _identify[site] = {"status": "done", "ts": ev["ts"], "outcome": outcome, "title": title,
+                       "detail": detail, "name": name, "step_w": round(ev["dp"]),
+                       "pf": ev["pf"] if ev.get("pf_quality") == "ok" else None, "room": ev["room"],
+                       "guess": guess, "by": by,
+                       "took_s": round(ev["ts"] - started, 1) if started else None}
+
+
+def identify_state(conn, site: str, now: float | None = None) -> dict:
+    """{"status": "idle" | "identifying" | "done", ...} for the dashboard and the phone app."""
+    now = now or time.time()
+    cur = _identify.get(site)
+    if cur and cur["status"] == "identifying" and not cur.get("ai") and now - cur["since"] > IDENTIFY_TIMEOUT_S:
+        _clear_identifying(site, cur["stream"])
+        cur = _identify.get(site)
+    if not cur or (cur["status"] == "done" and now - cur["ts"] > RESULT_SHOW_S):
+        return {"status": "idle"}
+    out = {k: v for k, v in cur.items() if k != "previous"}
+    if out.get("room"):
+        out["room_name"] = room_name(conn, site, out["room"])
+    if out["status"] == "identifying":
+        out["delta_w"] = round(out["now_w"] - out["before_w"])
+        out["seconds"] = round(now - out["since"], 1)
+    else:
+        out["age_s"] = round(now - out["ts"], 1)
+    return out
 
 
 def _fridge_explains(conn, site: str, ev: dict) -> bool:
@@ -376,8 +482,6 @@ def unknowns(conn, site: str) -> list[dict]:
 
 
 def _unknown_on(conn, site: str, ev: dict, now: float) -> None:
-    from backend import teach
-
     items = unknowns(conn, site)
     for u in items:
         if u["status"] == "open" and now - u["ts"] < UNKNOWN_DEDUP_S and matches(ev["dp"], ev["pf"], u["watts"], u["pf"], ev["noisy"]):
@@ -388,18 +492,115 @@ def _unknown_on(conn, site: str, ev: dict, now: float) -> None:
          "stream": ev["stream"], "guess": g, "status": "open"}
     items = [x for x in items if x["status"] == "open" or now - x["ts"] < 3600][-20:] + [u]
     db.set_state(conn, f"nilm_unknown:{site}", items)
+    if _start_ai(conn, site, u, ev, now):
+        return                            # the AI is looking at it: alert + question follow its answer
+    _announce_unknown(conn, site, u, ev)
+
+
+def _announce_unknown(conn, site: str, u: dict, ev: dict, ai: dict | None = None) -> None:
+    """Show the result, write the audit log and ask the owner what the device is."""
+    from backend import teach
+
+    g = u["guess"]
     where = f"في {room_name(conn, site, ev['room'])}" if ev["room"] else "(العدّاد الرئيسي، والغرفة غير معروفة)"
-    pf_txt = f"، معامل القدرة ≈ {pf}" if pf is not None else ""
-    db.audit(conn, site, "T0", "agent", "unknown_device",
-             f"جهاز مجهول يستهلك ≈ {round(ev['dp'])} واط {where}{pf_txt}، وليست له بصمة محفوظة. غالبًا: {g[0]['label']}.",
-             {"step_w": ev["dp"], "pf": ev["pf"], "room": ev["room"], "guess": g})
+    pf_txt = f"، معامل القدرة ≈ {u['pf']}" if u["pf"] is not None else ""
+    if ai:
+        detail = (f"{ai['reason_ar']} (الذكاء الاصطناعي، ثقة {round(ai['confidence'] * 100)}٪"
+                  + (f"، احتمال آخر: {ai['second_label']}" if ai["second_label"] else "") + ")")
+    else:
+        detail = _guess_detail(g)
+    _result(site, ev, "unknown", f"غالبًا {g[0]['label']}", detail, guess=g, by="ai" if ai else "rules")
+    db.audit(conn, site, "T0", "llm" if ai else "agent", "unknown_device",
+             f"جهاز مجهول يستهلك ≈ {round(ev['dp'])} واط {where}{pf_txt}، وليست له بصمة محفوظة. "
+             + (f"تعرّف عليه الذكاء الاصطناعي: غالبًا {g[0]['label']}. {ai['reason_ar']}" if ai
+                else f"غالبًا (بالقواعد): {g[0]['label']}."),
+             {"step_w": ev["dp"], "pf": ev["pf"], "room": ev["room"], "guess": g, "by": "ai" if ai else "rules"})
     teach.ask_about_unknown(conn, site, u)
 
 
+# ---------------- the AI names the device (LLM, in a background thread) ----------------
+# The reading loop never waits: while the model thinks, the UI shows
+# "جاري التعرّف على البصمة…". If there is no key, no internet, the budget is
+# spent or the answer is late, the rule-based guess above is used instead.
+
+_ai_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="nilm-ai")
+_ai_jobs: dict[str, dict] = {}
+
+
+def _ai_context(conn, site: str, room: str | None, now: float) -> dict:
+    r = db.latest_room(conn, site, room) if room else None
+    return {
+        "read_room": {"room": room_name(conn, site, room) if room else "unknown (main meter)",
+                      "occupied": (r or {}).get("occupied"), "temp_c": (r or {}).get("temp_c"),
+                      "light": (r or {}).get("light"), "local_time": time.strftime("%H:%M", time.localtime(now))},
+        "list_known_devices": {
+            "relay_devices": [{"name": d["name"], "kind": d["kind"], "watts": round(d["signature_w"]),
+                               "pf": d["signature_pf"], "is_on": bool(d["is_on"])} for d in db.devices(conn, site)],
+            "saved_fingerprints": [{"name": f["name"], "kind": f["kind"], "watts": f["watts"], "pf": f["pf"]}
+                                   for f in fingerprints(conn, site)]},
+        "typical_appliances": [{"label": lab, "kind": k, "watts": [w0, w1], "pf": [p0, p1]}
+                               for k, lab, w0, w1, p0, p1 in GUESSES],
+    }
+
+
+def _start_ai(conn, site: str, u: dict, ev: dict, now: float) -> bool:
+    if site in _ai_jobs or not llm.available(conn):
+        return False
+    step = {"watts": round(ev["dp"], 1), "pf": ev["pf"], "pf_quality": ev["pf_quality"],
+            "load_type": load_type_ar(ev["pf"] if ev["pf_quality"] == "ok" else None),
+            "meter": "noisy main meter (whole site)" if ev["noisy"] else "precise meter on this circuit",
+            "rules_guess": [x["label"] for x in u["guess"]]}
+    future = _ai_executor.submit(llm.identify_device, llm.get_provider(), step, _ai_context(conn, site, ev["room"], now))
+    _ai_jobs[site] = {"future": future, "since": now, "unknown_id": u["id"], "ev": ev}
+    cur = _identify.get(site) or {}
+    _identify[site] = {"status": "identifying", "ai": True, "since": cur.get("since", now), "stream": ev["stream"],
+                       "room": ev["room"], "before_w": ev["before_w"], "now_w": ev["after_w"], "previous": None}
+    return True
+
+
+def collect_ai(conn, site: str, now: float | None = None) -> None:
+    """Pick up the AI's answer (or give up after the timeout and use the rules)."""
+    job = _ai_jobs.get(site)
+    if not job:
+        return
+    now = now or time.time()
+    f: Future = job["future"]
+    if not f.done() and now - job["since"] < config.LLM_TIMEOUT_S:
+        return
+    _ai_jobs.pop(site, None)
+    answer = None
+    if not f.done():
+        f.cancel()
+        llm.mark_down()
+        db.audit(conn, site, "T0", "system", "llm_fallback", "تأخّر النموذج في التعرّف على البصمة، فخمّنت بالقواعد.")
+    else:
+        try:
+            answer, result = f.result()
+            llm.add_spend(conn, result)
+        except Exception as e:
+            llm.mark_down()
+            db.audit(conn, site, "T0", "system", "llm_fallback",
+                     f"تعذّر على النموذج التعرّف على البصمة ({type(e).__name__})، فخمّنت بالقواعد.")
+    items = unknowns(conn, site)
+    u = next((x for x in items if x["id"] == job["unknown_id"]), None)
+    if u is None:
+        _identify.pop(site, None)
+        return
+    if answer:
+        ai_guess = {"kind": answer["kind"], "label": answer["label"], "confidence": answer["confidence"], "by": "ai"}
+        u["guess"] = [ai_guess] + [g for g in u["guess"] if g["label"] != answer["label"]][:1]
+        u["ai_reason"] = answer["reason_ar"]
+        db.set_state(conn, f"nilm_unknown:{site}", items)
+    _announce_unknown(conn, site, u, job["ev"], answer)
+
+
 def _unknown_off(conn, site: str, ev: dict, now: float) -> None:
+    _result(site, ev, "unknown", "انطفأ جهاز بلا بصمة محفوظة", "انخفاض لا يطابق أي بصمة محفوظة.")
     items = unknowns(conn, site)
     for u in reversed(items):
         if u["status"] == "open" and matches(ev["dp"], ev["pf"], u["watts"], u["pf"], ev["noisy"]):
+            _result(site, ev, "unknown", f"انطفأ الجهاز المجهول (غالبًا {u['guess'][0]['label']})",
+                    "نفس الجهاز الذي اشتغل قبل قليل.")
             u["status"] = "gone"
             db.set_state(conn, f"nilm_unknown:{site}", items)
             db.audit(conn, site, "T0", "agent", "unknown_gone",
