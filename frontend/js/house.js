@@ -335,7 +335,7 @@ function renderPrint() {
   WW.render($('p-print'), `
     <div class="head"><div class="label">بصمة الأجهزة · NILM-lite</div><div class="note">عدّاد واحد للبيت كله</div></div>
     <svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${line}" class="sp-line"/>${mark}</svg>
-    <div class="pm-text">${text}</div>`);
+    ${WW.identify(st) || `<div class="pm-text">${text}</div>`}`);
 }
 
 // ---------- guided tour: explains the whole process using the REAL system ----------
@@ -456,7 +456,7 @@ function renderAdd() {
     let live = '';
     if (a.via === 'meter') {
       if (!L) live = `<button class="add-go acc" data-act="add-learn">${a.busy ? '…' : 'ابدأ: سأشغّل الجهاز الآن'}</button>`;
-      else if (L.status === 'measuring') live = `<div class="meterbox"><span><span class="spin-dot"></span> أراقب العدّاد… شغّل الجهاز الآن</span>
+      else if (L.status === 'measuring') live = `<div class="meterbox"><span><span class="spin-dot"></span> جاري التعرّف على البصمة… شغّل الجهاز الآن</span>
           <span>العدّاد الآن <span class="big mono" dir="ltr">${fmt(st.meter.power_w, 0)} W</span></span></div>`;
       else live = `<div class="learned"><b>تعلّمتُه ✓</b>
           <p><span class="mono" dir="ltr">≈ ${L.learned_w} W ≈ ${fmt(L.learned_w / 1000 * price, 2)} JD</span>/ساعة</p>

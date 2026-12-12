@@ -214,6 +214,7 @@ function homeTab() {
         </div>
       </div>
       ${st.pending ? '' : statusCard()}
+      ${WW.identify(st)}
       ${alertCards()}
       ${anomalyCard()}
     </div>`;
@@ -250,7 +251,7 @@ function wizard() {
         <span style="color:#64646E;font-size:13px">يقيس WattWise قفزة الواط على العدّاد الرئيسي، وهذه هي بصمة الجهاز.</span>
       </div>
       ${!measuring && !learnedW ? `<button data-act="wiz-learn" class="btn-dark" style="height:56px;font-size:16px">شغّلته</button>` : ''}
-      ${measuring ? `<div style="height:56px;border-radius:18px;background:#E7F8EE;display:flex;align-items:center;justify-content:center;gap:10px;font-size:15px;color:#15803D;font-weight:600"><span style="width:10px;height:10px;border-radius:50%;background:#15803D;animation:ww-pulse 0.8s infinite"></span>جارٍ القياس…</div>` : ''}
+      ${measuring ? `<div style="height:56px;border-radius:18px;background:#E7F8EE;display:flex;align-items:center;justify-content:center;gap:10px;font-size:15px;color:#15803D;font-weight:600"><span style="width:10px;height:10px;border-radius:50%;background:#15803D;animation:ww-pulse 0.8s infinite"></span>جاري التعرّف على البصمة…</div>` : ''}
       ${learnedW ? `<div style="border-radius:20px;background:#E7F8EE;padding:16px;display:flex;justify-content:space-between;align-items:center">
           <div style="display:flex;flex-direction:column;gap:2px">
             <span style="font-size:13px;color:#15803D">تعرّفنا عليه ✓</span>
