@@ -4,7 +4,7 @@
 |---|---|---|
 | House readings (7 rooms incl. garage, 13 devices) | `simulator/sim.py`, **synthetic** | in use |
 | Office building readings (10 rooms, 27 devices) | `simulator/sim.py --site building`, **synthetic** | in use |
-| Starting meter value of the simulated house (286 kWh) | synthetic, chosen for the demo | in use |
+| Starting meter value of the simulated house (about 19 kWh per day of the month so far, `KWH_PER_DAY` in `simulator/sim.py`) | synthetic, chosen so the projected bill looks like a normal home on any day | in use |
 | Lab room readings (incl. power factor) | ESP32 + PZEM-004T + PIR/DHT11/LDR, firmware in `firmware/wattwise` | Phase B |
 | Power factor per device kind in the simulator (`KIND_PF`) | typical textbook values, **synthetic**; real PF comes from the PZEM | in use |
 | Home EV charger (`config/sites.json` → `ev`) | **synthetic**: 7.4 kW = 230 V × 32 A single phase (IEC 61851 Mode 3 wallbox); 60 kWh battery, 80% target, ready by 07:00, 40 A main breaker (9.2 kW) are assumptions. No real car data | in use |

@@ -31,7 +31,7 @@ UNKNOWN_LOAD_W = 700
 # True power of a newly plugged-in device, per kind (the backend never sees this;
 # it has to measure the step on the meter, like with real hardware).
 NEW_DEVICE_W = {"ac": 1100, "light": 30, "heater": 1800, "tv": 110, "washer": 600, "pc": 180,
-                "router": 12, "fridge": 150, "medical": 80, "other": 75}
+                "router": 12, "fridge": 150, "medical": 80, "other": 75, "fan": 45, "pump": 750, "ev": 3700}
 
 # Demo "stranger_device" scenario: a small device with no saved fingerprint (unknown-device alert).
 STRANGER_W, STRANGER_PF = 60, 0.7
@@ -249,13 +249,27 @@ class House:
         return {"room_id": self.meter_room, "power_w": round(p, 1), "pf": pf}
 
 
+# Synthetic: about 19 kWh a day (286 kWh by mid-month), so the projected monthly bill looks
+# like a normal Jordanian home on any day of the month (a fixed 286 on the 2nd looked like 4000 kWh).
+KWH_PER_DAY = 19.0
+
+
+def default_start_kwh(now: float | None = None) -> float:
+    t = datetime.fromtimestamp(now if now is not None else time.time())
+    elapsed_days = max(0.5, t.day - 1 + t.hour / 24)
+    return round(KWH_PER_DAY * elapsed_days, 1)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="WattWise house simulator (synthetic data)")
     ap.add_argument("--url", default="http://127.0.0.1:8000")
     ap.add_argument("--site", default="home", help="simulated site from config/sites.json: home or building")
     ap.add_argument("--speed", type=float, default=60, help="simulated seconds per real second")
-    ap.add_argument("--start-kwh", type=float, default=286, help="synthetic meter reading at start")
+    ap.add_argument("--start-kwh", type=float, default=None,
+                    help="synthetic meter reading at start (default: about 19 kWh per day of this month so far)")
     args = ap.parse_args()
+    if args.start_kwh is None:
+        args.start_kwh = default_start_kwh()
 
     house = House(args.site, args.speed, args.start_kwh)
     house.learning_id = None

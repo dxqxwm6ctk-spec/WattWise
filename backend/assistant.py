@@ -34,22 +34,46 @@ def norm(text: str) -> str:
 _PERCENT = r"\s*(?:%|٪|بالميه|بالمئه|في الميه|في المئه|بالمائه)"
 
 
+# A number is a bill amount only when money or the bill is mentioned ("25" alone could be anything).
+_MONEY = r"دينار|دنانير|ليره|ليرات|\bjd\b|\bjod\b|فاتوره|فاتورتي|\bbill"
+_SAVE_WORDS = r"وفر|اوفر|نوفر|توفير|نزل|خفف|قلل|\bsave|\breduce|\bcut"
+_BILL_LIMIT_WORDS = r"فاتوره|فاتورتي|تتعدي|تتجاوز|تحت|اقل من|ما تزيد|\bbill|under|below|less than"
+
+
+def _strip_percents(t: str) -> str:
+    """Remove every 'N %' (valid or not) so it is never read as dinars."""
+    return re.sub(r"-?\d+(?:\.\d+)?" + _PERCENT, " ", t)
+
+
 def read_goal(text: str) -> float | None:
     """The bill target in JD written inside the goal text, if any (5 to 1000).
-    A percentage ("وفّر ٢٠٪") is not a bill target: see read_goal_percent."""
-    t = norm(text)
-    if read_goal_percent(text) is not None:
-        t = re.sub(r"\d+(?:\.\d+)?" + _PERCENT, " ", t)
-    m = re.search(r"\d+(?:\.\d+)?", t)
+    A percentage ("وفّر ٢٠٪") is not a bill target: see read_goal_percent.
+    "وفّر ١٠ دنانير" is an amount to save, not a bill target: see read_saving_jd."""
+    t = _strip_percents(norm(text).lower())
+    if not re.search(_MONEY, t) or read_saving_jd(text) is not None:
+        return None
+    m = re.search(r"(?<![\d-])\d+(?:\.\d+)?", t)
     if not m:
         return None
     value = float(m.group(0))
     return value if 5 <= value <= 1000 else None
 
 
+def read_saving_jd(text: str) -> float | None:
+    """'بدي أوفّر ١٠ دنانير' -> 10 (an amount to save this month, 1 to 1000 JD)."""
+    t = _strip_percents(norm(text).lower())
+    if not re.search(_SAVE_WORDS, t) or re.search(_BILL_LIMIT_WORDS, t):
+        return None
+    m = re.search(r"(?<![\d-])(\d+(?:\.\d+)?)\s*(?:دينار|دنانير|jd|jod)", t)
+    if not m:
+        return None
+    value = float(m.group(1))
+    return value if 1 <= value <= 1000 else None
+
+
 def read_goal_percent(text: str) -> float | None:
-    """'بدي أوفّر ٢٠٪ هالشهر' -> 20 (1 to 90 percent)."""
-    m = re.search(r"(\d+(?:\.\d+)?)" + _PERCENT, norm(text))
+    """'بدي أوفّر ٢٠٪ هالشهر' -> 20 (1 to 90 percent). '-5%' or '150%' -> None."""
+    m = re.search(r"(?<![\d.-])(\d+(?:\.\d+)?)" + _PERCENT, norm(text))
     if not m:
         return None
     value = float(m.group(1))

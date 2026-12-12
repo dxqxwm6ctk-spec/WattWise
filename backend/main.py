@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import (actions, agent, alerts, assistant, bill_reader, config, connectivity, db, discovery, plugs, report,
+from backend import (actions, agent, alerts, assistant, bill_reader, config, connectivity, db, discovery, plugs, pump, report,
                      schedules, smartplugs, state, teach)
 from backend.plugs import scan as plug_scan
 
@@ -130,6 +130,10 @@ class NewDevice(BaseModel):
     room: str
     name: str = Field(default="", max_length=60)
     allow: bool = True
+    # What the agent may do with it: "approval" (suggest switching off, with the human's yes),
+    # "manual" (watch and warn only) or "protected" (never switched, like a fridge).
+    access: str | None = None
+    max_min: int | None = Field(default=None, ge=5, le=60)   # water pump: warn after this many minutes
 
 
 class PlugTarget(BaseModel):
@@ -316,6 +320,12 @@ def post_estop(site: str):
     return {"ok": True}
 
 
+@app.post("/api/sites/{site}/estop/release")
+def post_estop_release(site: str):
+    _run(actions.release_estop, site)
+    return {"ok": True}
+
+
 @app.post("/api/sites/{site}/reset")
 def post_reset(site: str):
     _run(actions.reset_demo, site)
@@ -350,7 +360,7 @@ def delete_learn(site: str):
 
 @app.post("/api/sites/{site}/devices")
 def post_device(site: str, body: NewDevice):
-    return _run(actions.add_device, site, body.room, body.name, body.kind, body.allow)
+    return _run(actions.add_device, site, body.room, body.name, body.kind, body.allow, body.access, body.max_min)
 
 
 # ---------- WiFi smart plugs (Shelly, TP-Link Tapo/Kasa, Tuya, Sonoff/Tasmota, simulated) ----------
@@ -518,6 +528,26 @@ def post_heater_suggest(site: str, body: HeaterHint):
 @app.post("/api/sites/{site}/heater/apply")
 def post_heater_apply(site: str, body: HeaterWindows):
     return _run(schedules.apply_heater, site, body.device_id, body.windows)
+
+
+class PumpPlan(BaseModel):
+    days: list[int] = []          # 0 = Sunday ... 6 = Saturday: the days the water arrives
+    part: str = "morning"         # morning / noon / evening: when it usually arrives
+    max_min: int | None = None    # maximum run time per session (minutes)
+    device_id: str | None = None
+
+
+@app.post("/api/sites/{site}/pump/suggest")
+def post_pump_suggest(site: str, body: PumpPlan):
+    """A proposal only (estimated kWh / JD). Nothing is saved until /pump/apply."""
+    return _run(pump.suggest, site, body.days, body.part, body.max_min, body.device_id)
+
+
+@app.post("/api/sites/{site}/pump/apply")
+def post_pump_apply(site: str, body: PumpPlan):
+    if not body.device_id or not body.max_min:
+        raise HTTPException(400, "device_id و max_min مطلوبان.")
+    return _run(pump.apply, site, body.device_id, body.days, body.part, body.max_min)
 
 
 # ---------- web pages ----------

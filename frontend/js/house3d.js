@@ -81,7 +81,7 @@ function textures() {
   TEX.flow = canvasTexture(64, 8, (g, w, h) => {
     g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
     const grd = g.createLinearGradient(0, 0, w, 0);
-    grd.addColorStop(0, 'rgba(184,240,74,0)'); grd.addColorStop(0.5, 'rgba(214,255,140,1)'); grd.addColorStop(1, 'rgba(184,240,74,0)');
+    grd.addColorStop(0, 'rgba(169,164,247,0)'); grd.addColorStop(0.5, 'rgba(214,255,140,1)'); grd.addColorStop(1, 'rgba(169,164,247,0)');
     g.fillStyle = grd; g.fillRect(0, 0, w * 0.6, h);
   }, [1, 1]);
   return TEX;
@@ -89,7 +89,7 @@ function textures() {
 
 function floorKind(id) {
   if (/bath|kitchen|kitchenette/.test(id)) return 'tile';
-  if (/garage|server/.test(id)) return 'concrete';
+  if (/garage|server|roof/.test(id)) return 'concrete';
   if (/office|meeting|training/.test(id)) return 'carpet';
   return 'wood';
 }
@@ -269,8 +269,40 @@ function deviceModel(kind) {
   } else if (kind === 'ev') {
     wall = true; height = 1.4;
     g.add(at(box(0.32, 0.45, 0.14, m.white), 0, 1.05, 0));
-    parts.ring = at(new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.012, 8, 24), new THREE.MeshStandardMaterial({ color: '#222', emissive: '#b8f04a', emissiveIntensity: 0 })), 0, 1.1, 0.072);
+    parts.ring = at(new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.012, 8, 24), new THREE.MeshStandardMaterial({ color: '#222', emissive: '#A9A4F7', emissiveIntensity: 0 })), 0, 1.1, 0.072);
     g.add(parts.ring);
+  } else if (kind === 'pump') {
+    // The roof-tank pump: a motor on the floor, a pipe up to a tank on a stand.
+    // Animated: water drops rise in the pipe and the tank fills while the pump runs.
+    height = 2.5;
+    const blue = new THREE.MeshStandardMaterial({ color: '#7cc4ff', roughness: 0.3, metalness: 0.1 });
+    const motor = new THREE.Group(); motor.position.set(0.35, 0, 0.35);
+    motor.add(at(box(0.5, 0.06, 0.32, m.dark), 0, 0.03, 0));
+    motor.add(at(cyl(0.13, 0.13, 0.36, blue, 20), 0, 0.2, 0).rotateZ(Math.PI / 2));
+    motor.add(at(cyl(0.09, 0.09, 0.08, m.steel, 16), -0.22, 0.2, 0).rotateZ(Math.PI / 2));
+    g.add(motor);
+    parts.ring = at(new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.015, 8, 24), new THREE.MeshStandardMaterial({ color: '#223', emissive: '#7cc4ff', emissiveIntensity: 0 })), 0.35, 0.2, 0.35);
+    parts.ring.rotation.y = Math.PI / 2; g.add(parts.ring);
+    // pipe: motor -> up -> into the tank top
+    const pipeM = new THREE.MeshStandardMaterial({ color: '#c9ced4', roughness: 0.4, metalness: 0.5 });
+    g.add(at(cyl(0.035, 0.035, 2.1, pipeM, 10), 0.6, 1.25, 0.35));
+    g.add(at(cyl(0.035, 0.035, 0.75, pipeM, 10), 0.25, 2.3, 0.0).rotateX(Math.PI / 2.6).rotateZ(-0.9));
+    // tank on four legs
+    for (const [x, z] of [[-0.35, -0.55], [0.25, -0.55], [-0.35, 0.05], [0.25, 0.05]]) g.add(at(cyl(0.03, 0.03, 1.3, m.steel), x, 0.65, z));
+    g.add(at(box(0.8, 0.05, 0.8, m.steel), -0.05, 1.3, -0.25));
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.9, 32, 1, true),
+      new THREE.MeshPhysicalMaterial({ color: '#e8eef4', roughness: 0.3, transparent: true, opacity: 0.45, side: THREE.DoubleSide }));
+    shell.position.set(-0.05, 1.78, -0.25); g.add(shell);
+    g.add(at(cyl(0.43, 0.43, 0.04, m.white, 32), -0.05, 2.25, -0.25));
+    const water = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.86, 32), new THREE.MeshStandardMaterial({ color: '#3b8ad8', transparent: true, opacity: 0.75, roughness: 0.15 }));
+    water.position.set(-0.05, 1.35, -0.25); water.scale.y = 0.35; water.geometry.translate(0, 0.43, 0);
+    g.add(water); parts.level = water;
+    const drops = new THREE.Group();
+    for (let i = 0; i < 9; i++) {
+      const dmesh = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshBasicMaterial({ color: '#7cc4ff', transparent: true, opacity: 0 }));
+      dmesh.userData.seed = i / 9; drops.add(dmesh);
+    }
+    g.add(drops); parts.water = drops;
   } else {
     height = 0.5;
     g.add(at(box(0.3, 0.12, 0.2, m.dark), 0, 0.06, 0));
@@ -301,7 +333,7 @@ function carModel() {
   const tail = new THREE.MeshStandardMaterial({ color: '#600', emissive: '#ff2a2a', emissiveIntensity: 0.4 });
   g.add(at(box(0.05, 0.06, 1.5, tail), -2.17, 0.75, 0));
   // Charging port light (green when charging) on the left rear side.
-  const port = at(new THREE.Mesh(new THREE.CircleGeometry(0.06, 16), new THREE.MeshStandardMaterial({ color: '#111', emissive: '#b8f04a', emissiveIntensity: 0 })), -1.55, 0.85, 0.94);
+  const port = at(new THREE.Mesh(new THREE.CircleGeometry(0.06, 16), new THREE.MeshStandardMaterial({ color: '#111', emissive: '#A9A4F7', emissiveIntensity: 0 })), -1.55, 0.85, 0.94);
   g.add(port);
   return { obj: g, port };
 }
@@ -343,8 +375,9 @@ export function createHouse(container, handlers) {
     world.clear();
     S.rooms = {}; S.devs = {}; S.wires = {}; S.anchors = {}; S.car = null; S.cable = null;
     textures(); mats();
-    const inside = st.rooms.filter(r => r.id !== 'garage');
+    const inside = st.rooms.filter(r => r.id !== 'garage' && r.id !== 'roof');
     const garage = st.rooms.find(r => r.id === 'garage');
+    const roofRoom = st.rooms.find(r => r.id === 'roof');   // the roof with the water tank
     const n = inside.length;
     const cols = opts.narrow ? Math.min(n, 2) : n <= 3 ? n : n <= 6 ? 3 : 4;
     const rows = Math.ceil(n / cols);
@@ -356,7 +389,11 @@ export function createHouse(container, handlers) {
       pos[r.id] = { x: x0 + (cols - 1 - c) * ROOM_W, z: z0 + row * ROOM_D, w: ROOM_W, d: ROOM_D, c, row };
     });
     if (garage) pos.garage = { x: x0 - ROOM_W - 0.4, z: z0 + D - ROOM_D, w: ROOM_W, d: ROOM_D, garage: true };
-    S.bounds = { w: W + (garage ? ROOM_W + 0.4 : 0), d: D, cx: garage ? -(ROOM_W + 0.4) / 2 : 0 };
+    // The roof with the water tank: drawn as a deck behind the house (north), so it is in view.
+    const roofW = ROOM_W * 0.9, roofD = ROOM_D * 0.8;
+    if (roofRoom) pos.roof = { x: x0 + (W - roofW) / 2, z: z0 - roofD - 0.4, w: roofW, d: roofD, roof: true };
+    const leftX = garage ? ROOM_W + 0.4 : 0, backZ = roofRoom ? roofD + 0.4 : 0;
+    S.bounds = { w: W + leftX, d: D + backZ, cx: -leftX / 2, cz: -backZ / 2 };
 
     // ground, path, driveway
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ map: TEX.grass, roughness: 1 }));
@@ -382,9 +419,9 @@ export function createHouse(container, handlers) {
       if (p.garage) floor.position.y = -0.1;
       room.add(floor);
       // glow overlay for waste / pending / selected
-      const over = new THREE.Mesh(new THREE.PlaneGeometry(p.w - 0.1, p.d - 0.1), new THREE.MeshBasicMaterial({ color: '#e8553f', transparent: true, opacity: 0, depthWrite: false }));
+      const over = new THREE.Mesh(new THREE.PlaneGeometry(p.w - 0.1, p.d - 0.1), new THREE.MeshBasicMaterial({ color: '#FF9C8A', transparent: true, opacity: 0, depthWrite: false }));
       over.rotation.x = -Math.PI / 2; over.position.y = 0.03 + (p.garage ? -0.1 : 0); room.add(over);
-      const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(p.w - 0.06, 0.02, p.d - 0.06)), new THREE.LineBasicMaterial({ color: '#b8f04a', transparent: true, opacity: 0 }));
+      const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(p.w - 0.06, 0.02, p.d - 0.06)), new THREE.LineBasicMaterial({ color: '#A9A4F7', transparent: true, opacity: 0 }));
       edge.position.y = 0.04 + (p.garage ? -0.1 : 0); room.add(edge);
       // furniture
       const f = furniture(roomKind(r.id), p.w, p.d); f.position.y = 0.02; room.add(f);
@@ -440,12 +477,21 @@ export function createHouse(container, handlers) {
       }
     }
 
+    if (roofRoom) {   // the roof: a low parapet around a concrete deck
+      const p = pos.roof, ph = 0.45;
+      for (const [x1, z1, x2, z2] of [[p.x, p.z, p.x + p.w, p.z], [p.x + p.w, p.z, p.x + p.w, p.z + p.d], [p.x, p.z + p.d, p.x + p.w, p.z + p.d], [p.x, p.z, p.x, p.z + p.d]]) {
+        const horiz = Math.abs(z2 - z1) < 1e-6, l = horiz ? Math.abs(x2 - x1) : Math.abs(z2 - z1);
+        const wb = box(horiz ? l : WALL_T, ph, horiz ? WALL_T : l, wallMat);
+        wb.position.set((x1 + x2) / 2, 0.12 + ph / 2, (z1 + z2) / 2); world.add(wb);
+      }
+    }
+
     // the main meter: a grey box on the south wall near the front door
     const doorRoom = inside[Math.floor(cols / 2)] || inside[0];
     const dp = pos[doorRoom.id];
     S.meterPos.set(dp.x + dp.w / 2 + 1.0, 0.12, z0 + D + 0.18);
     const meterBox = box(0.4, 0.55, 0.16, mat('#d6d6d0', { roughness: 0.5 })); meterBox.position.set(S.meterPos.x, 0.12 + 0.7, S.meterPos.z); world.add(meterBox);
-    S.meterScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.14), new THREE.MeshStandardMaterial({ color: '#0b0f05', emissive: '#b8f04a', emissiveIntensity: 0.8 }));
+    S.meterScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.14), new THREE.MeshStandardMaterial({ color: '#0b0f05', emissive: '#A9A4F7', emissiveIntensity: 0.8 }));
     S.meterScreen.position.set(S.meterPos.x, 0.12 + 0.78, S.meterPos.z + 0.081); world.add(S.meterScreen);
     S.anchors.meter = new THREE.Vector3(S.meterPos.x + 0.9, 0.5, S.meterPos.z + 0.9);
     const busZ = z0 + D + 0.45;
@@ -473,6 +519,10 @@ export function createHouse(container, handlers) {
         const sp = spots[fi % spots.length];
         x = p.x + p.w * sp[0]; z = p.z + p.d * sp[1];
         if (d.kind === 'tv') { x = p.x + p.w * 0.45; z = p.z + 0.5; }
+        if (d.kind === 'pump') {   // one tank per pump, side by side
+          const ps = list.filter(o => o.kind === 'pump'), pi = ps.indexOf(d);
+          x = p.x + p.w * (pi + 1) / (ps.length + 1); z = p.z + p.d * 0.45;
+        }
       }
       model.obj.position.set(x, 0.14 + (p.garage ? -0.1 : 0), z);
       model.obj.rotation.y = rotY;
@@ -494,7 +544,7 @@ export function createHouse(container, handlers) {
       const length = curve.getLength();
       const flowTex = TEX.flow.clone(); flowTex.needsUpdate = true; flowTex.repeat.set(Math.max(1, length / 0.6), 1);
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(8, Math.round(length * 6)), 0.025, 6, false),
-        new THREE.MeshBasicMaterial({ map: flowTex, color: '#b8f04a', transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false }));
+        new THREE.MeshBasicMaterial({ map: flowTex, color: '#A9A4F7', transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false }));
       const base = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(8, Math.round(length * 6)), 0.018, 6, false), new THREE.MeshStandardMaterial({ color: '#2b2e26', roughness: 0.8 }));
       world.add(base); world.add(tube);
       S.wires[d.id] = { tube, tex: flowTex };
@@ -513,7 +563,7 @@ export function createHouse(container, handlers) {
         void portWorld;
         const ctex = TEX.flow.clone(); ctex.needsUpdate = true; ctex.repeat.set(8, 1);
         world.add(new THREE.Mesh(new THREE.TubeGeometry(cc, 60, 0.03, 8, false), new THREE.MeshStandardMaterial({ color: '#1b1c1e', roughness: 0.6 })));
-        const glowC = new THREE.Mesh(new THREE.TubeGeometry(cc, 60, 0.036, 8, false), new THREE.MeshBasicMaterial({ map: ctex, color: '#b8f04a', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+        const glowC = new THREE.Mesh(new THREE.TubeGeometry(cc, 60, 0.036, 8, false), new THREE.MeshBasicMaterial({ map: ctex, color: '#A9A4F7', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
         world.add(glowC);
         S.cable = { mesh: glowC, tex: ctex };
         S.anchors.car = new THREE.Vector3(car.obj.position.x, 2.0, car.obj.position.z);
@@ -528,8 +578,9 @@ export function createHouse(container, handlers) {
     const b = S.bounds; const span = Math.max(b.w, b.d * 1.3);
     const aspect = renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight);
     const dist = span * (aspect < 1 ? 1.5 : 1.02) + 2;
-    if (view === 'top') return { pos: new THREE.Vector3(b.cx, dist * 1.15, 0.01), target: new THREE.Vector3(b.cx, 0, 0) };
-    return { pos: new THREE.Vector3(b.cx + dist * 0.55, dist * 0.62, dist * 0.78), target: new THREE.Vector3(b.cx, 0, 0.3) };
+    const cz = b.cz || 0;
+    if (view === 'top') return { pos: new THREE.Vector3(b.cx, dist * 1.15, cz + 0.01), target: new THREE.Vector3(b.cx, 0, cz) };
+    return { pos: new THREE.Vector3(b.cx + dist * 0.55, dist * 0.62, cz + dist * 0.78), target: new THREE.Vector3(b.cx, 0, cz + 0.3) };
   }
   function flyTo(pos, target, ms = 1100) {
     S.tween = { from: camera.position.clone(), to: pos, tFrom: controls.target.clone(), tTo: target, t0: performance.now(), ms };
@@ -606,7 +657,7 @@ export function createHouse(container, handlers) {
 
     // rooms
     for (const R of Object.values(S.rooms)) {
-      const col = R.state === 'pend' ? '#f2b544' : R.state === 'waste' ? '#e8553f' : null;
+      const col = R.state === 'pend' ? '#FFB35C' : R.state === 'waste' ? '#FF9C8A' : null;
       if (col) { R.over.material.color.set(col); R.over.material.opacity = 0.18 + 0.22 * S.pulse; }
       else R.over.material.opacity = Math.max(0, R.over.material.opacity - dt);
       R.edge.material.opacity = R.sel ? 0.95 : 0;
@@ -639,6 +690,16 @@ export function createHouse(container, handlers) {
       if (P.ring) P.ring.material.emissiveIntensity = on ? (D.kind === 'ev' ? 0.8 + 0.8 * S.pulse : 1.5) : 0;
       if (P.screen) P.screen.material.emissiveIntensity = on ? 0.9 + 0.25 * Math.sin(t * 7 + Math.sin(t * 3) * 2) : 0;
       if (P.glow) P.glow.intensity = on ? 1.2 + 0.4 * Math.sin(t * 7) : 0;
+      if (P.water) {   // water rising in the pipe, tank filling while the pump runs
+        P.water.children.forEach(w => {
+          const k = (t * 0.7 + w.userData.seed) % 1;
+          w.position.set(0.6, 0.25 + k * 2.05, 0.35);
+          w.material.opacity = on ? 0.9 * Math.sin(k * Math.PI) : Math.max(0, w.material.opacity - dt);
+        });
+        D.lvl = Math.min(1, Math.max(0.35, (D.lvl ?? 0.35) + (on ? dt * 0.03 : 0)));
+        P.level.scale.y = D.lvl;
+        P.level.material.color.set(D.lvl >= 0.99 ? '#ff9c8a' : '#3b8ad8');   // full tank: red = overflowing
+      }
       if (P.leds) P.leds.forEach((l, i) => l.material.color.set(on && Math.sin(t * 6 + i * 2) > -0.2 ? (D.kind === 'fire_alarm' ? '#ff3b30' : '#7cff6b') : '#333'));
     }
     for (const [id, W] of Object.entries(S.wires)) {

@@ -5,9 +5,9 @@ import json
 import time
 
 from backend import (actions, alerts, anomaly, billing, config, connectivity, db, ev, forecast, impact, llm,
-                     mv, nilm, schedules, smartplugs, teach, weather)
+                     mv, nilm, pump, schedules, smartplugs, teach, weather)
 
-CATEGORY = {"ac": "المكيّفات", "fan": "المكيّفات", "fridge": "الثلاجة", "heater": "سخّان الماء", "ev": "شحن السيارة",
+CATEGORY = {"ac": "المكيّفات", "fan": "المكيّفات", "fridge": "الثلاجة", "heater": "سخّان الماء", "pump": "مضخة الماء", "ev": "شحن السيارة",
             "light": "الإنارة"}
 
 
@@ -18,7 +18,8 @@ def _plan(conn, site, goal):
     from backend.assistant import step_tag
     steps = plan.get("steps", [])
     return {"by": plan.get("by", "rules"), "steps": steps, "tags": [step_tag(s) for s in steps],
-            "summary": plan.get("summary", "")}
+            "summary": plan.get("summary", ""),
+            "notes": (plan.get("intent") or {}).get("notes", [])}
 
 
 def _history(conn, site: str, points: int = 60) -> list[dict]:
@@ -142,6 +143,7 @@ def build(conn, site: str) -> dict:
         "plan": _plan(conn, site, goal),
         "anomaly": anomaly.status(conn, site),
         "alerts": alerts.listing(conn, site),
+        "pumps": pump.status(conn, site),
         "forecast": forecast.cached(conn, site),
         "mv": {k: v for k, v in mv.cached(conn, site).items() if k != "series"},
         "weather": weather.cached(),

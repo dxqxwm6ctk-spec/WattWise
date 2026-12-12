@@ -23,39 +23,55 @@ from backend import config, db
 
 # Words -> device kind. Kept small on purpose (same idea as the command parser).
 KIND_WORDS = {
-    "ac": r"مكيف|تكييف|تبريد",
-    "fan": r"مروح",
-    "light": r"اناره|لمبه|لمبات|لمض|\bضو",
-    "heater": r"سخان|حمام ميه|ميه سخنه",
-    "tv": r"تلفزيون|شاشه",
-    "pc": r"كمبيوتر|لابتوب",
-    "washer": r"غسال",
+    "ac": r"مكيف|تكييف|تبريد|air ?con|\bac\b",
+    "fan": r"مروح|\bfans?\b",
+    "light": r"اناره|لمبه|لمبات|لمض|\bضو|\blights?\b|\blamps?\b",
+    "heater": r"سخان|حمام ميه|ميه سخنه|heater",
+    "tv": r"تلفزيون|شاشه|\btv\b",
+    "pc": r"كمبيوتر|لابتوب|computer|laptop|\bpc\b",
+    "washer": r"غسال|washing|washer",
 }
 KIND_NAMES = {"ac": "المكيّفات", "fan": "المراوح", "light": "الإنارة", "heater": "السخّان",
               "tv": "التلفزيون", "pc": "الكمبيوترات", "washer": "الغسالة"}
 
 PERIODS = [
-    (r"الليل|بالليل|ليلا", "ليلًا"),
-    (r"اليوم|هاليوم", "اليوم"),
-    (r"الاسبوع|هالاسبوع|اسبوع", "هذا الأسبوع"),
-    (r"الشهر|هالشهر|شهر", "هذا الشهر"),
+    (r"الليل|بالليل|ليلا|night", "ليلًا"),
+    (r"اليوم|هاليوم|today", "اليوم"),
+    (r"الاسبوع|هالاسبوع|اسبوع|week", "هذا الأسبوع"),
+    (r"الشهر|هالشهر|شهر|month", "هذا الشهر"),
 ]
 
-PERCENT_RX = r"(\d+(?:\.\d+)?)\s*(?:%|٪|بالميه|في الميه|بالمئه|بالمائه)"
-
+# Inputs that are not really a saving goal. The agent still accepts them (it watches the
+# whole place and saves without a number), but it says clearly how it understood them.
+QUESTION_RX = r"[؟?]|^(شو|ليش|كيف|قديش|متى|وين|هل|what|why|how|when|where)\b"
+COMMAND_RX = r"^(اطف|طف|سكر|وقف|اغلق|بطل|شغل|افتح|اشعل|ولع|خلي|turn|switch)"
+FORBIDDEN_RX = r"ثلاج|براد|فريزر|انذار|حريق|طبي|اسعاف|طوارئ|fridge|freezer|alarm|medical|emergency"
 
 def _norm(text: str) -> str:
     from backend.assistant import norm   # same Arabic normalisation as the command parser
-    return norm(text)
+    return norm(text).lower().strip()
 
 
 def read_percent(text: str) -> float | None:
     """'نزّل 15%' or '١٥ بالمية' -> 15. Only 1..90 makes sense as a reduction target."""
-    m = re.search(PERCENT_RX, _norm(text))
-    if not m:
-        return None
-    value = float(m.group(1))
-    return value if 1 <= value <= 90 else None
+    from backend.assistant import read_goal_percent   # one rule for the whole app
+    return read_goal_percent(text)
+
+
+def notes_for(text: str, percent: float | None) -> list[str]:
+    """Short honest notes when the input is odd: a question, a direct order, a forbidden device,
+    or a percentage that makes no sense. Nothing here blocks the goal; the Policy Guard still decides."""
+    t = _norm(text)
+    notes = []
+    if percent is None and re.search(r"\d" + r"\s*(?:%|٪|بالميه|في الميه|بالمئه|بالمائه)", t):
+        notes.append("النسبة التي كتبتها غير منطقية كهدف (المقبول من 1٪ إلى 90٪)، لذلك تجاهلتها.")
+    if re.search(QUESTION_RX, t):
+        notes.append("كلامك يبدو سؤالًا وليس هدفًا. سأراقب المكان وأوفّر بشكل عام؛ ولتحليل الفاتورة استخدم «ليش الفاتورة هيك؟».")
+    elif re.search(COMMAND_RX, t):
+        notes.append("هذا يبدو أمرًا مباشرًا. اعتبرته هدف توفير، وأي إطفاء سيحتاج موافقتك؛ وللأوامر الفورية استخدم خانة الأوامر.")
+    if re.search(FORBIDDEN_RX, t):
+        notes.append("الثلاجة وأجهزة الأمان والطوارئ ممنوعة برمجيًا (فئة T2)، لن أقترح إطفاءها أبدًا.")
+    return notes
 
 
 def _tokens(name: str) -> list[str]:
@@ -89,7 +105,8 @@ def understand(conn, site: str, text: str, bill_target_jd: float | None) -> dict
         "period": period,
         "comfort": bool(re.search(r"راحه|حر|برد|نشوب|نحس|مرتاح|دافي|حراره", t)),
         "report": bool(re.search(r"تقرير|ملخص|خبرني|اعطيني", t)),
-        "peak": bool(re.search(r"ذروه|غالي|الشريحه|شريحه|سخان", t)),
+        "peak": bool(re.search(r"ذروه|غالي|الشريحه|شريحه|سخان|peak", t)),
+        "notes": notes_for(text, read_percent(text)),
     }
 
 
@@ -143,9 +160,10 @@ def summary(intent: dict) -> str:
         parts.append(intent["period"])
     if intent["comfort"]:
         parts.append("مع الحفاظ على الراحة")
+    notes = intent.get("notes", [])
     if not parts:
-        return "لم أجد رقمًا أو غرفة محددة في كلامك، لذا سأراقب البيت كله وأوفّر دون هدف رقمي."
-    return "فهمت: " + "، ".join(parts) + "."
+        return " ".join(["لم أجد رقمًا أو غرفة محددة في كلامك، لذا سأراقب المكان كله وأوفّر دون هدف رقمي.", *notes])
+    return " ".join(["فهمت: " + "، ".join(parts) + ".", *notes])
 
 
 def focus_rank(plan: dict | None, device: dict) -> int:

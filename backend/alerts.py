@@ -8,6 +8,7 @@ raises short Arabic warnings for the phone app and the dashboard:
   high_power                the house uses a lot of power right now
   tier_near                 this month's kWh are close to the next, more expensive tier
   left_on                   a device has been on for too long (water heater, washer...)
+  pump_long                 the roof-tank pump runs longer than usual (backend/pump.py)
   unknown_device / anomaly  reused from anomaly detection (backend/anomaly.py)
 
 A warning may carry an action ("أطفئه؟"). Pressing it does NOT switch anything:
@@ -84,7 +85,8 @@ def check(conn, site: str, now: float | None = None) -> None:
     if not meter:
         return
     found: dict[str, dict] = {}   # key -> alert, everything that is true right now
-    for rule in (_current, _high_power, _tier, _anomaly, _left_on):
+    from backend import pump   # late import: pump uses this module's levels
+    for rule in (_current, _high_power, _tier, _anomaly, _left_on, lambda c, s, m, f: pump.check(c, s, m)):
         for a in rule(conn, site, meter, found):
             found[a["key"]] = a
 
@@ -241,7 +243,7 @@ def _left_on(conn, site, meter, found):
     return out
 
 
-OWN_KEYS = {"current", "high_power", "tier", "anomaly", "left_on"}
+OWN_KEYS = {"current", "high_power", "tier", "anomaly", "left_on", "pump_long"}
 
 
 # ---------------- for the UI ----------------

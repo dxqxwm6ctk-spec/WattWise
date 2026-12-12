@@ -57,6 +57,14 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [ ] Try one real smart plug (Shelly or Tuya) on the local Wi-Fi
 - [ ] Voice input inside the Flutter app (needs a speech package; the web pages already have the mic)
 
+## New look (redesign, branch `redesign/dashboard-new-look`)
+- [x] Phase 1: dashboard in the app palette: side menu, approval card as the hero (countdown ring), 3 key numbers, goal + 7-step line, rooms with switches, savings chart, phone layout with menu button (checked in Chrome at 1440 px and 390 px against the simulator; approve flow verified)
+- [x] Phase 2: judges' stage screen (4-panel story, dark stage mode), approval outcome states (pending / verified / rejected / expired / blocked), loading and server-lost states, emergency-stop restart without switching anything (`/estop/release` + test), phone page in the app palette with the approval card first (checked in Chrome 1920 px, 1440 px, 390 px)
+- [x] Phase 3: smart water pump: roof room + 750 W pump in the home simulator, planner (water days + part of day -> one window per day, capped by max run time, weekly kWh/JD estimated), Policy Guard caps a pump window at 1 hour, "forgot the pump?" warning (usual time learned from past runs) on the dashboard and phone with a live timer, `alert_buzz` for the device buzzer (firmware beeps), "أطفئها؟" only asks, scenario «نسيان مضخة الخزان شغّالة», 14 tests in `tests/test_pump.py`
+- [ ] Try the pump warning buzzer on the real ESP32 (the lab has no pump; the field is sent to whichever device polls the site)
+- [x] Phase 4: 3D house: add-device panel (12 types incl. water pump, own name, room; learn the step from the meter or open the smart-plug wizard; access approval / manual / protected; pump warning time), new device appears at once with its power line; roof deck with tank + pump (water rises in the pipe, tank fills, running timer); page in the app palette with an emergency stop; 6 tests in `tests/test_add_device.py` (checked in Chrome, home / building / lab)
+- [x] Phase 5: printable savings report in the new look (A4 print rules, measured saving first, honest data badge, CO₂ source), final check of all pages (no console errors) — 206 tests pass
+
 ## Bill photo analysis
 - [x] Bill photo -> Claude vision reads kWh, period, tiers, amount (structured JSON); code checks it against the tariff and the meter; photo never stored (tests with a fake model)
 - [x] Manual entry fallback (kWh, days, JOD) when there is no key, no internet, or the budget is spent
@@ -68,6 +76,20 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [ ] Verify tariff tiers in `config/tariff.json` against a real, anonymized bill
 - [x] CO2 grid emission factor for Jordan: 0.516 kg/kWh, IFI dataset v2.0 (UNFCCC), in `config/tariff.json`
 - [ ] One week of real measurements for the problem statement
+
+## Phase 2 submission (due 15.12, 23:59 Amman)
+- [x] Read the Phase 2 guide; requirements and gap list in project files `phase2/requirements_ar.md`
+- [x] README in the shape the guide asks for: requirements, run steps, ready test inputs, recommended first case
+- [x] Unexpected goal inputs: no invented bill targets, honest notes on the dashboard (`tests/test_goal_inputs.py`)
+- [x] Simulator meter start scales with the day of the month (projected bill looked like 390 JD early in the month)
+- [x] Technical description, 2 pages (`docs/phase2/technical_description_ar.pdf`); team name still blank
+- [x] Data source statement (`docs/phase2/data_statement_ar.md`)
+- [x] Video script (`docs/phase2/video_script_ar.md`)
+- [ ] Make `main` the default branch on GitHub (team: Settings > General > Default branch)
+- [ ] Put an API key on Render so the LLM planner runs for real
+- [ ] A team member who did not build it runs it from the README only
+- [ ] Record the video (under 10 minutes) and upload it
+- [ ] Fill the submission form (leader email + access code)
 
 ## Phase B: hardware at low voltage (when the kit arrives)
 - [ ] Blink LED, then PIR, DHT11, LDR, buttons, buzzer, LCD
