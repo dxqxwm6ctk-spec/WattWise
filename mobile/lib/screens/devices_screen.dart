@@ -148,7 +148,7 @@ class _DeviceTileState extends State<_DeviceTile> {
     if (d['sensitive'] == true && on) {
       final ok = await confirmSheet(context,
           title: 'إطفاء ${d['name']}؟',
-          body: 'سينقطع الإنترنت هنا، وسيفقد التطبيق اتصاله بالخادم حتى تعيد تشغيله يدويًا.',
+          body: 'سينقطع اتصال التطبيق بالخادم حتى تعيد تشغيله يدويًا.',
           ok: 'نعم، أطفئه');
       if (ok) await _send(false, confirmed: true);
       return;
@@ -159,7 +159,7 @@ class _DeviceTileState extends State<_DeviceTile> {
   Future<void> _remove(BuildContext context) async {
     final ok = await confirmSheet(context,
         title: 'إزالة ${d['name']}؟',
-        body: 'سيتوقف WattWise عن قراءة هذا المقبس ولن يقترح له أي إجراء. يبقى المقبس نفسه كما هو، ويمكنك إضافته مرة أخرى لاحقًا.',
+        body: 'سيتوقف WattWise عن قراءة هذا المقبس. المقبس نفسه يبقى كما هو.',
         ok: 'إزالة',
         icon: Icons.delete_outline_rounded);
     if (ok) await widget.run(() => widget.api.removePlug(d['id']));
@@ -374,7 +374,7 @@ class _AddDeviceWizardState extends State<AddDeviceWizard> {
                 if (measuring) ...[
                   const _MeasureBars(),
                   const SizedBox(height: 14),
-                  const Text('جارٍ القياس…', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  const Text('جاري التعرّف على البصمة…', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 4),
                   const Text('نقارن العدّاد قبل التشغيل وبعده.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: WW.sub)),
                 ] else if (learnedW > 0) ...[
@@ -422,7 +422,7 @@ class _AddDeviceWizardState extends State<AddDeviceWizard> {
             on: allow,
             onTap: () => setState(() => allow = true),
             title: 'اقترح إطفاءه وأنا أوافق',
-            body: const Text('يحتاج مرحّلًا أو مقبسًا ذكيًا. نسألك في كل مرة، وإن لم تردّ لا نفعل شيئًا.', style: TextStyle(fontSize: 13.5, height: 1.6, color: WW.body)),
+            body: const Text('يحتاج مرحّلًا أو مقبسًا ذكيًا. نسألك في كل مرة.', style: TextStyle(fontSize: 13.5, height: 1.6, color: WW.body)),
           ),
           const SizedBox(height: 10),
           RadioRow(
