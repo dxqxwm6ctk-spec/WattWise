@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.wattwise.wattwise_app"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications and androidx.core 1.19 need Android API 37 or newer to compile against.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

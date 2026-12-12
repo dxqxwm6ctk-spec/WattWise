@@ -1,0 +1,60 @@
+# Builds the WattWise phone app for Android as an .apk you can install directly.
+# Download it from the Actions tab (artifact "WattWise-android-apk"), copy it to the phone and open it
+# (Android asks once to allow installing apps from this source).
+# Runs ONLY when started by hand (Actions tab > Android APK > Run workflow).
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: "Server address baked into the app (leave as is for Render)"
+        required: false
+        default: "https://wattwise-vysn.onrender.com"
+
+env:
+  DEFAULT_SERVER: "https://wattwise-vysn.onrender.com"
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # 21: the Android lint run inside the release build uses Java 21 APIs (List.removeLast).
+          java-version: "21"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Check the code
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build the APK
+        run: |
+          SERVER="${{ github.event.inputs.server }}"
+          if [ -z "$SERVER" ]; then SERVER="$DEFAULT_SERVER"; fi
+          echo "Server baked into the app: $SERVER"
+          flutter build apk --release --dart-define=WATTWISE_SERVER="$SERVER"
+          cp build/app/outputs/flutter-apk/app-release.apk WattWise.apk
+          ls -lh WattWise.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WattWise-android-apk
+          path: mobile/WattWise.apk
+          retention-days: 30

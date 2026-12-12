@@ -39,22 +39,22 @@ def _chart(series: list[dict]) -> str:
     marks = []
     if switch is not None:
         marks.append(f'<line x1="{x(switch):.1f}" y1="{pad - 10}" x2="{x(switch):.1f}" y2="{h - pad}" '
-                     f'stroke="#b07a00" stroke-dasharray="4 4"/>'
-                     f'<text x="{x(switch) - 4:.1f}" y="{pad - 14}" font-size="12" fill="#b07a00" text-anchor="end">'
+                     f'stroke="#7A4A00" stroke-dasharray="4 4"/>'
+                     f'<text x="{x(switch) - 4:.1f}" y="{pad - 14}" font-size="12" fill="#7A4A00" text-anchor="end">'
                      f'أول إجراء وافقت عليه</text>')
     step = max(1, len(pts) // 8)
-    labels = "".join(f'<text x="{x(i):.1f}" y="{h - pad + 18}" font-size="11" fill="#777" text-anchor="middle">'
+    labels = "".join(f'<text x="{x(i):.1f}" y="{h - pad + 18}" font-size="11" fill="#64646E" text-anchor="middle">'
                      f'{_e(p["label"])}</text>' for i, p in enumerate(pts) if i % step == 0)
-    grid = "".join(f'<line x1="{pad}" y1="{y(vmax * k / 4):.1f}" x2="{w - pad}" y2="{y(vmax * k / 4):.1f}" stroke="#eee"/>'
-                   f'<text x="{pad - 6}" y="{y(vmax * k / 4) + 4:.1f}" font-size="10" fill="#999" text-anchor="end">'
+    grid = "".join(f'<line x1="{pad}" y1="{y(vmax * k / 4):.1f}" x2="{w - pad}" y2="{y(vmax * k / 4):.1f}" stroke="#EFEFF3"/>'
+                   f'<text x="{pad - 6}" y="{y(vmax * k / 4) + 4:.1f}" font-size="10" fill="#A3A3AD" text-anchor="end">'
                    f'{vmax * k / 4 / 1000:.1f}</text>' for k in range(5))
     return f'''<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="الاستهلاك المقاس مقابل خط الأساس" direction="ltr">
   {grid}{labels}{"".join(marks)}
-  <polyline points="{base}" fill="none" stroke="#999" stroke-width="2" stroke-dasharray="6 4"/>
-  <polyline points="{actual}" fill="none" stroke="#3d6b12" stroke-width="2.5"/>
+  <polyline points="{base}" fill="none" stroke="#A3A3AD" stroke-width="2" stroke-dasharray="6 4"/>
+  <polyline points="{actual}" fill="none" stroke="#0B0B0F" stroke-width="2.5"/>
 </svg>
-<div class="legend"><span><i style="background:#3d6b12"></i>المقاس بالعدّاد (kW)</span>
-<span><i style="background:#999"></i>خط الأساس: المتوقّع دون الوكيل</span></div>'''
+<div class="legend"><span><i style="background:#0B0B0F"></i>المقاس بالعدّاد (kW)</span>
+<span><i style="background:#A3A3AD"></i>خط الأساس: المتوقّع دون الوكيل</span></div>'''
 
 
 def build(conn, site: str) -> str:
@@ -106,38 +106,60 @@ def build(conn, site: str) -> str:
     return f'''<!doctype html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>تقرير التوفير · WattWise</title>
+<link rel="stylesheet" href="/css/fonts.css">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <style>
-  body {{ font-family: system-ui, "Segoe UI", Tahoma, sans-serif; color: #1a1b16; background: #fff; margin: 0; padding: 24px 16px; }}
-  main {{ max-width: 960px; margin: 0 auto; }}
-  h1 {{ font-size: 24px; margin: 0 0 4px; }} h2 {{ font-size: 17px; margin: 28px 0 10px; }}
-  .muted {{ color: #777; }} .badge {{ display: inline-block; padding: 3px 10px; border-radius: 999px; background: #fff4d9; color: #8a5a00; font-size: 12px; }}
-  .cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }}
-  .card {{ border: 1px solid #e6e3d8; border-radius: 14px; padding: 14px 16px; }}
-  .card h3 {{ margin: 0 0 6px; font-size: 13px; color: #555; font-weight: 600; }}
-  .big {{ font-size: 30px; font-weight: 600; direction: ltr; text-align: right; }} .big small {{ font-size: 14px; color: #777; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 13.5px; }}
-  td, th {{ border-bottom: 1px solid #eee; padding: 7px 6px; text-align: right; vertical-align: top; }}
-  th {{ color: #555; font-weight: 600; }}
-  .legend {{ display: flex; gap: 18px; font-size: 12px; color: #555; }} .legend i {{ display: inline-block; width: 14px; height: 3px; margin-left: 6px; vertical-align: middle; }}
-  ul {{ line-height: 1.8; padding-right: 20px; }}
-  .print {{ float: left; padding: 8px 14px; border-radius: 10px; border: 1px solid #ccc; background: #fff; cursor: pointer; }}
-  @media print {{ .print {{ display: none; }} body {{ padding: 0; }} }}
+  /* Same palette and font as the app and the dashboard. Prints on A4. */
+  @page {{ size: A4; margin: 14mm; }}
+  body {{ font-family: "IBM Plex Sans Arabic", system-ui, "Segoe UI", Tahoma, sans-serif; color: #43434B; background: #F5F5F7; margin: 0; padding: 28px 16px; line-height: 1.6; }}
+  main {{ max-width: 920px; margin: 0 auto; background: #fff; border: 1px solid #E6E6EC; border-radius: 20px; padding: 32px 36px; }}
+  h1 {{ font-size: 26px; margin: 0; color: #0B0B0F; }} h2 {{ font-size: 17px; margin: 30px 0 10px; color: #0B0B0F; }}
+  .n {{ direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }}
+  .top {{ display: flex; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 2px solid #0B0B0F; }}
+  .top .t {{ flex: 1; }}
+  .logo {{ width: 44px; height: 44px; border-radius: 12px; background: #0B0B0F; display: grid; place-items: center; flex: none; }}
+  .brand {{ font-weight: 700; color: #0B0B0F; direction: ltr; }}
+  .muted {{ color: #64646E; font-size: 13.5px; }}
+  .badge {{ display: inline-block; padding: 3px 12px; border-radius: 999px; background: #EFEFF3; color: #43434B; font-size: 12.5px; font-weight: 600; }}
+  .badge.real {{ background: #E7F8EE; color: #15803D; }}
+  .cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }}
+  .card {{ border: 1px solid #E6E6EC; border-radius: 16px; padding: 14px 16px; break-inside: avoid; }}
+  .card.money {{ background: #111116; border-color: #111116; color: #C8C8D2; }}
+  .card.money h3, .card.money .muted {{ color: #B4B4BE; }} .card.money .big {{ color: #4ADE80; }} .card.money .big small {{ color: #B4B4BE; }}
+  .card h3 {{ margin: 0 0 6px; font-size: 13px; color: #64646E; font-weight: 600; }}
+  .big {{ font-size: 30px; font-weight: 700; color: #0B0B0F; direction: ltr; text-align: right; font-variant-numeric: tabular-nums; }} .big small {{ font-size: 14px; color: #64646E; font-weight: 500; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
+  td, th {{ border-bottom: 1px solid #E6E6EC; padding: 7px 6px; text-align: right; vertical-align: top; }}
+  th {{ color: #64646E; font-weight: 600; border-bottom: 1.5px solid #0B0B0F; }}
+  tr {{ break-inside: avoid; }}
+  .legend {{ display: flex; gap: 18px; font-size: 12px; color: #64646E; }} .legend i {{ display: inline-block; width: 16px; height: 3px; margin-left: 6px; vertical-align: middle; }}
+  ul {{ line-height: 1.8; padding-right: 20px; font-size: 13.5px; }}
+  .print {{ height: 44px; padding: 0 18px; border-radius: 12px; border: 0; background: #0B0B0F; color: #fff; font: 600 14px "IBM Plex Sans Arabic", sans-serif; cursor: pointer; }}
+  @media print {{
+    body {{ background: #fff; padding: 0; }} main {{ border: 0; border-radius: 0; padding: 0; max-width: none; }}
+    .print {{ display: none; }} h2 {{ break-after: avoid; }}
+    .card.money {{ -webkit-print-color-adjust: exact; print-color-adjust: exact; }}
+  }}
 </style></head>
 <body><main>
-  <button class="print" onclick="window.print()">اطبع / احفظ PDF</button>
-  <h1>تقرير التوفير · WattWise</h1>
-  <div class="muted">{_e(cfg["name"])} · ساعة الموقع {_e(now)} · تاريخ الطباعة {_e(time.strftime("%Y-%m-%d %H:%M"))}</div>
-  {'<p><span class="badge">بيانات تركيبية من المحاكي (synthetic)، وليست قياسات حقيقية</span></p>' if synthetic else ''}
-  <p><b>الهدف:</b> {_e(goal["text"]) if goal else '<span class="muted">لا يوجد هدف</span>'}</p>
+  <div class="top">
+    <div class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M13 7.5 9 13.5h3l-1 5 4.5-6.5h-3z" fill="#A9A4F7" stroke-width="1"/></svg></div>
+    <div class="t"><h1>تقرير التوفير</h1>
+      <div class="muted">{_e(cfg["name"])} · ساعة الموقع <span class="n">{_e(now)}</span> · تاريخ الطباعة <span class="n">{_e(time.strftime("%Y-%m-%d %H:%M"))}</span></div></div>
+    <span class="brand">WattWise</span>
+    <button class="print" onclick="window.print()">اطبع / احفظ PDF</button>
+  </div>
+  <p>{'<span class="badge">بيانات تركيبية من المحاكي (synthetic)، وليست قياسات حقيقية</span>' if synthetic else '<span class="badge real">قراءات حقيقية من ESP32 + PZEM</span>'}</p>
+  <p><b style="color:#0B0B0F">الهدف:</b> {_e(goal["text"]) if goal else '<span class="muted">لا يوجد هدف</span>'}</p>
 
-  <h2>الخلاصة</h2>
+<h2>الخلاصة</h2>
   <div class="cards">
+    <div class="card money"><h3>التوفير المُقاس (إجراءات أكّدها العدّاد)</h3><div class="big">{_num(saved_kwh * price, 3)} <small>JD</small></div>
+      <div class="muted"><span class="n">{_num(saved_kwh, 2)} kWh</span> · بسعر شريحتك <span class="n">{_num(price, 3)} JD/kWh</span> · CO₂: {"—" if co2 is None else '<span class="n">' + _num(saved_kwh * co2, 2) + " kg</span>"}</div></div>
     <div class="card"><h3>التوفير حسب M&amp;V (مقارنة بخط الأساس المعدّل)</h3>{mv_main}<div class="muted">{mv_sub}</div></div>
-    <div class="card"><h3>التوفير من الإجراءات التي أكّدها العدّاد</h3><div class="big">{_num(saved_kwh, 2)} <small>ك.و.س</small></div>
-      <div class="muted">≈ {_num(saved_kwh * price, 3)} دينار بسعر شريحتك ({_num(price, 3)} دينار/ك.و.س) · CO₂: {"—" if co2 is None else _num(saved_kwh * co2, 2) + " كغ"}</div></div>
     <div class="card"><h3>طلبات الموافقة</h3>
-      <div>وافقت: <b>{counts.get("approved", 0)}</b> · رفضت: <b>{counts.get("rejected", 0)}</b> · دون رد: <b>{counts.get("expired", 0)}</b></div>
-      <div class="muted">منعها الكود: {counts.get("blocked", 0)} · قرّر الوكيل عدم السؤال: {counts.get("skipped", 0)}</div></div>
+      <div>وافقت: <b>{counts.get("approved", 0)}</b> · رفضت: <b>{counts.get("rejected", 0)}</b> · دون ردّ: <b>{counts.get("expired", 0)}</b></div>
+      <div class="muted">منعها حارس السياسات: {counts.get("blocked", 0)} · قرّر الوكيل عدم السؤال: {counts.get("skipped", 0)}</div></div>
   </div>
 
   <h2>الاستهلاك المقاس مقابل خط الأساس</h2>
@@ -159,7 +181,7 @@ def build(conn, site: str) -> str:
     <li>الهامش ± تقريبي (بافتراض أخطاء مستقلة بين الفترات).</li>
     <li>لا يُحسب التوفير من الإجراءات إلا بعد أن يؤكّد العدّاد الانخفاض.</li>
     <li>القيمة بالدينار = قيمة الطاقة بسعر الشريحة الحالية، دون الدعم أو الرسوم. يجب التحقق من شرائح التعرفة من فاتورة حقيقية.</li>
-    <li>معامل CO₂ لم يُحدَّد بعد من مصدر رسمي، لذا يظهر «—».</li>
+    <li>{"معامل CO₂ لم يُحدَّد بعد من مصدر رسمي، لذا يظهر «—»." if co2 is None else "معامل CO₂ للأردن: " + _num(co2, 3) + " كغ/ك.و.س (IFI Dataset of Default Grid Factors، UNFCCC)."}</li>
     <li>نسبة الـ 15٪ هدف تصميمي، وليست نتيجة.</li>
   </ul>
 </main></body></html>'''
