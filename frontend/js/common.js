@@ -4,11 +4,25 @@ const WW = (() => {
   const params = new URLSearchParams(location.search);
   const site = params.get('site') || 'home';
 
+  // Online copy: a link with ?key=... saves the control key on this phone/laptop, then hides it from the
+  // address bar. The key is only needed to change a REAL device site (the lab); reading is open.
+  let controlKey = '';
+  try {
+    if (params.get('key')) {
+      localStorage.setItem('ww_key', params.get('key'));
+      params.delete('key');
+      history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash);
+    }
+    controlKey = localStorage.getItem('ww_key') || '';
+  } catch (e) { /* private mode: no saved key */ }
+
   // ---------- API ----------
   async function api(method, path, body) {
+    const headers = body ? { 'Content-Type': 'application/json' } : {};
+    if (controlKey && method !== 'GET') headers['X-Control-Key'] = controlKey;
     const res = await fetch(path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
+      headers,
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
@@ -158,6 +172,21 @@ const WW = (() => {
   const billManual = m => post('/bill/manual', {
     kwh: Number(m.kwh), days: m.days ? Number(m.days) : null, amount_jod: m.amount ? Number(m.amount) : null });
 
+  // Voice input (Web Speech API) explained in plain Arabic. Chrome sends the audio to Google, so it needs
+  // internet, and the browser only allows the microphone on https:// or on this laptop (127.0.0.1/localhost).
+  function micError(e) {
+    const err = e && e.error;
+    if (err === 'not-allowed' || err === 'service-not-allowed') {
+      return window.isSecureContext
+        ? 'المتصفح منع الميكروفون. اضغط على القفل بجانب العنوان واسمح بالميكروفون، أو اكتب الأمر.'
+        : 'المتصفح لا يسمح بالميكروفون على عنوان مثل 192.168.x.x. افتح الصفحة من نفس اللابتوب على 127.0.0.1، أو اكتب الأمر.';
+    }
+    if (err === 'network') return 'الإدخال الصوتي في كروم يحتاج إنترنت. اكتب الأمر، فالوكيل يعمل محليًا.';
+    if (err === 'no-speech') return 'لم أسمع شيئًا. اضغط على الميكروفون وتكلّم مباشرة.';
+    if (err === 'audio-capture') return 'لا يوجد ميكروفون موصول بهذا الجهاز.';
+    return 'الميكروفون غير متاح هنا. اكتب الأمر بدلًا من ذلك.';
+  }
+
   return { site, api, getState, post, render, esc, fmt, gauge, odometer, goalSteps, agentLabel, onAction, identify,
-           billStatus, billPhoto, billManual };
+           billStatus, billPhoto, billManual, micError };
 })();

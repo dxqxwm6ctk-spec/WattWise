@@ -6,11 +6,75 @@ import '../api.dart';
 import '../theme.dart';
 
 class SafetyScreen extends StatelessWidget {
-  const SafetyScreen({super.key, required this.st, required this.api, required this.run, required this.onChangeServer});
+  const SafetyScreen({
+    super.key,
+    required this.st,
+    required this.api,
+    required this.run,
+    required this.onChangeServer,
+    required this.onChangeSite,
+  });
   final Map<String, dynamic> st;
   final WattWiseApi api;
   final Future<void> Function(Future<void> Function()) run;
   final VoidCallback onChangeServer;
+  final Future<void> Function(String site, String controlKey) onChangeSite;
+
+  static const _sites = [('home', 'البيت (محاكاة)'), ('lab', 'المختبر (جهاز حقيقي)')];
+
+  /// Asks for the control key of the online copy. Returns null when cancelled.
+  Future<String?> _askKey(BuildContext context) {
+    final ctrl = TextEditingController(text: api.controlKey);
+    return showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('مفتاح التحكم'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const Text('مطلوب فقط على النسخة الأونلاين للتحكم باللمبة والمروحة الحقيقية. على اللابتوب اتركه فارغًا.',
+              style: TextStyle(fontSize: 13, color: WW.sub)),
+          const SizedBox(height: 10),
+          TextField(controller: ctrl, obscureText: true, textDirection: TextDirection.ltr, decoration: const InputDecoration(hintText: 'WATTWISE_CONTROL_KEY')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(c, ctrl.text), child: const Text('حفظ')),
+        ],
+      ),
+    );
+  }
+
+  Widget _siteCard(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: WW.line)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('ماذا يعرض التطبيق؟', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: WW.ink)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final (id, label) in _sites)
+            ChoiceChip(
+              label: Text(label),
+              selected: api.site == id,
+              onSelected: (_) => onChangeSite(id, api.controlKey),
+            ),
+        ]),
+        if (api.site == 'lab') ...[
+          const SizedBox(height: 6),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () async {
+                final key = await _askKey(context);
+                if (key != null) await onChangeSite(api.site, key);
+              },
+              icon: const Icon(Icons.key_rounded, size: 18),
+              label: Text(api.controlKey.isEmpty ? 'أضف مفتاح التحكم (للنسخة الأونلاين)' : 'مفتاح التحكم محفوظ · غيّره'),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
 
   static const _never = [
     ('الثلاجة', Icons.kitchen_outlined, Color(0xFFFF9C8A)),
@@ -146,6 +210,8 @@ class SafetyScreen extends StatelessWidget {
         const SizedBox(height: 8),
         const Text('يتوقف كل شيء فورًا وتعود الأجهزة إلى وضعها الطبيعي.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: WW.sub)),
       ],
+      const SizedBox(height: 14),
+      _siteCard(context),
       const SizedBox(height: 8),
       Center(
         child: TextButton(
