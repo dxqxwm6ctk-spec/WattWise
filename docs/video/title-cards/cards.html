@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../../frontend/css/fonts.css">
+<style>
+  html,body{margin:0;background:#F4F1EA}
+  .card{width:1920px;height:1080px;position:relative;overflow:hidden;box-sizing:border-box;padding:140px 170px;
+    font-family:'IBM Plex Sans Arabic',sans-serif;color:#191918;
+    background-color:#F4F1EA;
+    background-image:linear-gradient(#E3DED2 1px,transparent 1px),linear-gradient(90deg,#E3DED2 1px,transparent 1px),
+      linear-gradient(#ECE8DE 1px,transparent 1px),linear-gradient(90deg,#ECE8DE 1px,transparent 1px);
+    background-size:120px 120px,120px 120px,24px 24px,24px 24px;
+    display:flex;flex-direction:column;justify-content:center}
+  .tag{font-family:'JetBrains Mono',monospace;font-size:30px;letter-spacing:.08em;color:#C96442;direction:ltr;text-align:right;margin-bottom:34px}
+  h1{font-size:120px;font-weight:700;margin:0;line-height:1.15}
+  p{font-size:46px;font-weight:400;margin:34px 0 0;color:#4A4740;max-width:1400px;line-height:1.5}
+  .bar{position:absolute;right:170px;bottom:120px;width:180px;height:10px;background:#C96442;border-radius:5px}
+  .foot{position:absolute;left:170px;bottom:104px;font-family:'JetBrains Mono',monospace;font-size:28px;color:#8A857A;direction:ltr}
+  .logo{width:150px;height:150px;border-radius:34px;margin-bottom:50px}
+  .big{font-size:150px;direction:ltr;text-align:right}
+</style></head><body>
+<div id="cards"></div>
+<script>
+const C = [
+ ['00-intro', null, 'WattWise', 'وكيل ذكاء اصطناعي بيقلّل استهلاك الكهربا، بالبيوت والشركات', true],
+ ['01-house', 'SCENE 01', 'البيت التفاعلي', 'نسخة رقمية من بيت حقيقي: عدّاد واحد، وحسّاسات بكل غرفة'],
+ ['02-goal', 'SCENE 02', 'الهدف والخطة', 'بنعطي الوكيل هدف، مش سؤال، وهو بيقسّمه لخطوات'],
+ ['03-waste', 'SCENE 03', 'كشف الهدر', 'غرفة فاضية، شباك مفتوح، ومكيّف شغّال'],
+ ['04-approval', 'SCENE 04', 'الموافقة البشرية', 'ما بيطفّي إشي قبل ما نوافق. وإذا ما رديت، ما بيصير ولا إشي'],
+ ['05-safety', 'SCENE 05', 'الأمان', 'الرفض، والأجهزة الممنوعة، وزر الطوارئ'],
+ ['06-companies', 'SCENE 06', 'للشركات كمان', 'مبنى مكاتب بعشر غرف، بنفس الكود، وتقرير توفير مُقاس'],
+ ['07-hardware', 'SCENE 07', 'الجهاز الحقيقي', 'ESP32، وعدّاد PZEM-004T، وحسّاسات، وريليه'],
+ ['08-outro', null, 'شكرًا', 'هدف ← خطوات ← أدوات حقيقية ← موافقة ← إجراء ← توفير مُقاس', true],
+];
+document.getElementById('cards').innerHTML = C.map(([id,tag,t,s,brand]) => `
+ <div class="card" id="${id}">
+  ${brand ? '<img class="logo" src="icon.png">' : ''}
+  ${tag ? `<div class="tag">${tag}</div>` : ''}
+  <h1 class="${t==='WattWise'?'big':''}">${t}</h1>
+  <p>${s}</p>
+  <div class="bar"></div>
+  <div class="foot">${brand ? 'Ai Geeks · RoboCraft 2.0.0 · Green Economy &amp; Energy' : 'WattWise · Ai Geeks'}</div>
+ </div>`).join('');
+</script></body></html>
