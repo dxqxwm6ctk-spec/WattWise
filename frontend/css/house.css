@@ -56,7 +56,10 @@ a { color: var(--lime); text-decoration: none; }
 /* body */
 .hp-body { display: flex; gap: 16px; align-items: stretch; flex-wrap: wrap; }
 .stage { position: relative; flex: 1 1 640px; min-width: 0; min-height: 620px; border: 1px solid var(--line); border-radius: 22px; overflow: hidden;
-  background: radial-gradient(70% 60% at 50% 55%, #1A1D14 0%, #0F100D 70%); display: flex; flex-direction: column; }
+  background: radial-gradient(70% 60% at 50% 55%, #1A1D14 0%, #0F100D 70%); display: flex; flex-direction: column;
+  /* Keep the labels' big z-index values (set per frame in placePins) inside the house,
+     so they can never cover the tour box or the toast that float above the page. */
+  isolation: isolate; }
 .side { flex: 0 1 360px; min-width: 300px; display: flex; flex-direction: column; gap: 12px; }
 .panel { border: 1px solid var(--line); border-radius: 18px; background: var(--card); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; transition: opacity .4s, box-shadow .4s, border-color .4s; }
 .panel:empty { display: none; }
