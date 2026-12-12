@@ -4,11 +4,25 @@ const WW = (() => {
   const params = new URLSearchParams(location.search);
   const site = params.get('site') || 'home';
 
+  // Online copy: a link with ?key=... saves the control key on this phone/laptop, then hides it from the
+  // address bar. The key is only needed to change a REAL device site (the lab); reading is open.
+  let controlKey = '';
+  try {
+    if (params.get('key')) {
+      localStorage.setItem('ww_key', params.get('key'));
+      params.delete('key');
+      history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash);
+    }
+    controlKey = localStorage.getItem('ww_key') || '';
+  } catch (e) { /* private mode: no saved key */ }
+
   // ---------- API ----------
   async function api(method, path, body) {
+    const headers = body ? { 'Content-Type': 'application/json' } : {};
+    if (controlKey && method !== 'GET') headers['X-Control-Key'] = controlKey;
     const res = await fetch(path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
+      headers,
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
