@@ -105,6 +105,15 @@ LLM_VISION_TIMEOUT_S = _env_float("LLM_VISION_TIMEOUT_S", 60)
 BILL_PHOTO_MAX_BYTES = int(_env_float("BILL_PHOTO_MAX_BYTES", 3_500_000))
 
 
+# Keys for the ONLINE copy (Render). Empty = no check (the local demo on the laptop needs none).
+# DEVICE_KEY: the ESP32 sends it in the "X-Device-Key" header, so nobody else can post fake device readings.
+# CONTROL_KEY: needed (header "X-Control-Key") to change anything on a REAL device site such as "lab",
+# so a stranger who finds the public link cannot switch the real lamp or fan. Set both in the host's
+# environment settings, never in the code.
+DEVICE_KEY = os.environ.get("WATTWISE_DEVICE_KEY", "")
+CONTROL_KEY = os.environ.get("WATTWISE_CONTROL_KEY", "")
+
+
 def load_sites() -> dict:
     return json.loads(SITES_FILE.read_text(encoding="utf-8"))["sites"]
 
