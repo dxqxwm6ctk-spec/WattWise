@@ -31,7 +31,7 @@ UNKNOWN_LOAD_W = 700
 # True power of a newly plugged-in device, per kind (the backend never sees this;
 # it has to measure the step on the meter, like with real hardware).
 NEW_DEVICE_W = {"ac": 1100, "light": 30, "heater": 1800, "tv": 110, "washer": 600, "pc": 180,
-                "router": 12, "fridge": 150, "medical": 80, "other": 75, "fan": 45, "pump": 750, "ev": 3700}
+                "router": 12, "fridge": 150, "medical": 80, "other": 75, "fan": 45, "pump": 750, "ev": 3700, "charger": 10}
 
 # Demo "stranger_device" scenario: a small device with no saved fingerprint (unknown-device alert).
 STRANGER_W, STRANGER_PF = 60, 0.7
@@ -45,7 +45,7 @@ TEACH_FIRST_S, TEACH_GAP_S = 6, 7
 # device's PF from the jump when it switches (backend/nilm.py).
 KIND_PF = {"light": 0.95, "heater": 1.0, "fan": 0.80, "ac": 0.85, "tv": 0.90, "pc": 0.95, "washer": 0.70,
            "fridge": 0.80, "router": 0.55, "other": 0.90, "fire_alarm": 0.60, "medical": 0.90,
-           "ev": 0.99}
+           "ev": 0.99, "charger": 0.55}
 
 
 def http_json(method: str, url: str, body: dict | None = None) -> dict:

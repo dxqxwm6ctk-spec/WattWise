@@ -455,7 +455,8 @@ function deviceChip(d, room) {
     pp ? `تعمل منذ ${mmssMin(pp.running_min || 0)} · المعتاد ${pp.usual_min} د` : '',
     d.agent_off ? 'أطفأه الوكيل بموافقتك' : '',
     d.sensitive && !locked ? 'إطفاؤه يقطع تطبيق الموافقة' : '',
-    !d.allow && !locked ? 'يدوي فقط' : '',
+    d.no_relay ? 'بدون ريلاي: باليد' : !d.allow && !locked ? 'يدوي فقط' : '',
+    d.added && !d.signature_measured ? 'واط تقديري' : '',
     d.plug ? `مقبس ذكي ${d.plug.online ? 'متصل' : 'غير متصل'}` : '',
     d.added ? 'جديد' : '',
   ].filter(Boolean).join(' · ');

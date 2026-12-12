@@ -269,8 +269,12 @@ def human_toggle(conn, site: str, device_id: str, turn_on: bool, confirmed: bool
             if get_phase(conn, site) == "offline":
                 set_phase(conn, site, "normal")
     else:
+        # A device added to the real lab has no relay: the button only records what the human did by hand.
+        by_hand = (config.load_sites()[site]["source"] == "device" and d.get("relay_channel") is None
+                   and db.plug(conn, site, device_id) is None)
         db.audit(conn, site, "MANUAL", "human", "manual_switch",
-                 f"{'تشغيل' if turn_on else 'إطفاء'} {d['name']} يدويًا.")
+                 f"{'تشغيل' if turn_on else 'إطفاء'} {d['name']} يدويًا"
+                 + (" (بدون ريلاي: سُجّل ما فعله المستخدم بيده)." if by_hand else "."))
     return db.device(conn, site, device_id)
 
 
@@ -517,10 +521,26 @@ def finish_learning_if_ready(conn, site: str) -> None:
 
 
 def add_device(conn, site: str, room: str, name: str, kind: str, allow: bool,
-               access: str | None = None, max_min: int | None = None) -> dict:
+               access: str | None = None, max_min: int | None = None,
+               label_w: float | None = None) -> dict:
+    """Save a new device. Normally its watts come from the step measured on the meter.
+
+    label_w: the watts written on the device's label, typed by the human. Used only when
+    the meter cannot measure (the lab before its PZEM works). The signature is then marked
+    NOT measured, shown as "تقديري" in the UI, and replaced once the meter really sees it.
+    """
     s = db.get_state(conn, f"learn:{site}")
-    if not s or s["status"] != "done" or s["kind"] != kind:
-        raise ActionError("يجب قياس بصمة الجهاز أولًا.")
+    measured = bool(s and s["status"] == "done" and s["kind"] == kind)
+    if not measured:
+        if label_w is None:
+            raise ActionError("يجب قياس بصمة الجهاز أولًا، أو كتابة الواط من الملصق.")
+        s = {"device_id": f"d{int(time.time() * 1000)}", "kind": kind,
+             "learned_w": round(float(label_w)), "learned_pf": None}
+    # A real site (the lab) only has relays for its own config devices. A new device there
+    # has no relay, so the agent can watch it and warn, never switch it.
+    no_relay = config.load_sites()[site]["source"] == "device"
+    if no_relay and access in (None, "approval"):
+        access = "manual"
     if not db.one(conn.execute("SELECT 1 AS x FROM rooms WHERE site=? AND id=?", (site, room))):
         raise ActionError("الغرفة غير معروفة.")
     if access not in (None, "approval", "manual", "protected"):
@@ -536,15 +556,19 @@ def add_device(conn, site: str, room: str, name: str, kind: str, allow: bool,
         "INSERT INTO devices (site, id, name, room, kind, rated_w, tier, sensitive, allow, is_on, normal_on, "
         "setpoint, signature_w, signature_measured, signature_pf, added) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (site, s["device_id"], name.strip() or kind, room, kind, s["learned_w"], tier, int(sensitive),
-         int(allow), 1, 1, 24 if kind == "ac" else None, s["learned_w"], 1, s.get("learned_pf"), 1),
+         int(allow), 1, 1, 24 if kind == "ac" else None, s["learned_w"], int(measured), s.get("learned_pf"), 1),
     )
-    db.set_state(conn, f"learn:{site}", None)
+    if measured:
+        db.set_state(conn, f"learn:{site}", None)
     if kind == "pump" and max_min:
         db.set_state(conn, f"pump:{site}:{s['device_id']}", {"max_min": int(max_min)})
     access = "T2 محمي" if tier == "T2" else ("T1 بالقائمة المسموحة" if allow else "تحكم يدوي فقط")
+    if no_relay and tier != "T2":
+        access += " (بدون ريلاي: مراقبة وتنبيه فقط)"
     room_name = db.one(conn.execute("SELECT name FROM rooms WHERE site=? AND id=?", (site, room)))["name"]
+    how = "بصمة ≈" if measured else "من الملصق (تقديري، غير مقاس) ≈"
     db.audit(conn, site, "T0", "human", "device_added",
-             f"جهاز جديد: {name} ({room_name}) · بصمة ≈ {s['learned_w']} واط"
+             f"جهاز جديد: {name} ({room_name}) · {how} {s['learned_w']} واط"
              + (f" · PF {s['learned_pf']:.2f}" if s.get("learned_pf") is not None else "") + f" · {access}")
     return db.device(conn, site, s["device_id"])
 

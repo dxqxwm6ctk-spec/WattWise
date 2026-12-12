@@ -161,6 +161,8 @@ class NewDevice(BaseModel):
     # "manual" (watch and warn only) or "protected" (never switched, like a fridge).
     access: str | None = None
     max_min: int | None = Field(default=None, ge=5, le=60)   # water pump: warn after this many minutes
+    # Watts from the device's label, when the meter cannot measure it (lab without a working PZEM).
+    label_w: float | None = Field(default=None, ge=1, le=3500)
 
 
 class PlugTarget(BaseModel):
@@ -389,7 +391,7 @@ def delete_learn(site: str):
 
 @app.post("/api/sites/{site}/devices")
 def post_device(site: str, body: NewDevice):
-    return _run(actions.add_device, site, body.room, body.name, body.kind, body.allow, body.access, body.max_min)
+    return _run(actions.add_device, site, body.room, body.name, body.kind, body.allow, body.access, body.max_min, body.label_w)
 
 
 # ---------- WiFi smart plugs (Shelly, TP-Link Tapo/Kasa, Tuya, Sonoff/Tasmota, simulated) ----------

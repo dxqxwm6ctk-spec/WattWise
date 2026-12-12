@@ -217,6 +217,9 @@ function homeTab() {
 
 // ---------------- devices tab (with add-device wizard) ----------------
 
+// A phone charger (before "جهاز آخر"): the judges' favourite "add this live" device. w = its usual label watts.
+TYPES.splice(TYPES.length - 1, 0, { k: 'charger', label: 'شاحن موبايل', w: 10 });
+
 function wizard() {
   const z = ui.wiz;
   const learn = st.learn;
@@ -224,7 +227,9 @@ function wizard() {
   const measuring = learn && learn.status === 'measuring';
   const t = TYPES.find(x => x.k === z.type);
   const chip = sel => `border:1.5px solid ${sel ? '#0B0B0F' : '#E6E6EC'};background:${sel ? '#0B0B0F' : '#FFFFFF'};color:${sel ? '#F5F5F7' : '#0B0B0F'}`;
-  const canNext = [!!z.type, !!z.room, learnedW > 0, true][z.step];
+  // The real lab before its PZEM reads: no step to measure, so the watts come from the device's label.
+  const byLabel = st.source === 'device' && !st.online;
+  const canNext = [!!z.type, !!z.room, byLabel ? Number(z.labelW) >= 1 : learnedW > 0, true][z.step];
   const titles = ['ما نوع الجهاز؟', 'أين يوجد؟', 'لنتعرّف عليه', 'ما المسموح لـWattWise؟'];
   let body = '';
   if (z.step === 0) {
@@ -238,6 +243,15 @@ function wizard() {
       <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;color:#64646E">الاسم (اختياري)
         <input id="wiz-name" value="${esc(z.name)}" placeholder="${esc(ph)}" style="height:50px;border-radius:16px;border:1.5px solid #E6E6EC;background:#FFFFFF;padding:0 14px;font-size:15px;color:#0B0B0F;outline:none">
       </label></div>`;
+  } else if (z.step === 2 && byLabel) {
+    if (z.labelW == null) z.labelW = String((t && t.w) || 50);
+    body = `<div style="display:flex;flex-direction:column;gap:12px">
+      <div style="border-radius:20px;background:#FFFFFF;padding:16px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.7">
+        <span>عدّاد المختبر (PZEM) لا يرسل قراءات الآن، فلا أستطيع قياس بصمته.</span>
+        <label style="display:flex;align-items:center;gap:10px">كم واط مكتوب على ملصق الجهاز؟
+          <input id="wiz-w" type="number" min="1" max="3500" inputmode="numeric" dir="ltr" value="${esc(z.labelW)}" style="width:96px;height:46px;border-radius:14px;border:1.5px solid #E6E6EC;text-align:center;font-size:16px"> W</label>
+        <span style="color:#64646E;font-size:13px">رقم تقديري، مش قياس. يظهر الجهاز في المختبر بخط من العدّاد، وبدون ريلاي: الوكيل يراقبه وينبّه فقط.</span>
+      </div></div>`;
   } else if (z.step === 2) {
     body = `<div style="display:flex;flex-direction:column;gap:12px">
       <div style="border-radius:20px;background:#FFFFFF;padding:16px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.7">
@@ -257,7 +271,9 @@ function wizard() {
         </div>` : ''}
       </div>`;
   } else {
-    body = t && t.locked
+    body = st.source === 'device' && !(t && t.locked)
+      ? `<div style="border-radius:20px;background:#FFFFFF;padding:16px;font-size:14px;line-height:1.7">ريليه المختبر للّمبة والمروحة فقط، فهذا الجهاز بدون ريلاي: الوكيل يراقبه وينبّهك، وأنت تشغّله وتطفيه بإيدك.</div>`
+      : t && t.locked
       ? `<div style="border-radius:20px;background:#FDECEA;padding:16px;font-size:14px;line-height:1.7;color:#B42318">هذا جهاز حرج (T2). سنراقب استهلاكه فقط، ولا يمكن لأحد (لا الوكيل ولا التطبيق) إطفاؤه. محمي برمجيًا.</div>`
       : `<div style="border-radius:20px;background:#FFFFFF;padding:16px;display:flex;align-items:center;gap:12px">
           <div style="flex:1;display:flex;flex-direction:column;gap:4px">
@@ -682,19 +698,23 @@ WW.onAction({
   'wiz-learn': () => act(() => WW.post('/learn', { kind: ui.wiz.type })),
   'wiz-back': () => { if (ui.wiz.step === 0) closeWizard(); else { ui.wiz.step--; renderAll(); } },
   'wiz-next': () => {
-    const z = ui.wiz, learned = st.learn && st.learn.status === 'done' && st.learn.learned_w > 0;
+    const z = ui.wiz, byLabel = st.source === 'device' && !st.online;
+    const learned = byLabel ? Number(z.labelW) >= 1 : st.learn && st.learn.status === 'done' && st.learn.learned_w > 0;
     if (![!!z.type, !!z.room, learned, true][z.step]) return;
     if (z.step < 3) { z.step++; renderAll(); return; }
     const t = TYPES.find(x => x.k === z.type);
     const roomName = (st.rooms.find(r => r.id === z.room) || {}).name || '';
     const name = z.name.trim() || (t.label.split(' / ')[0] + ' ' + roomName);
     return act(async () => {
-      await WW.post('/devices', { kind: z.type, room: z.room, name, allow: z.allow });
+      await WW.post('/devices', { kind: z.type, room: z.room, name, allow: z.allow, label_w: byLabel ? Number(z.labelW) : null });
       ui.wiz = null;
     });
   },
 });
-document.addEventListener('input', ev => { if (ev.target.id === 'wiz-name' && ui.wiz) ui.wiz.name = ev.target.value; });
+document.addEventListener('input', ev => {
+  if (ev.target.id === 'wiz-name' && ui.wiz) ui.wiz.name = ev.target.value;
+  if (ev.target.id === 'wiz-w' && ui.wiz) ui.wiz.labelW = ev.target.value;
+});
 window.addEventListener('message', ev => {
   if (ev.origin === location.origin && ev.data && ev.data.type === 'open-wizard') openWizard();
 });

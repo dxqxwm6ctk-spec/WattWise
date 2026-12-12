@@ -303,6 +303,17 @@ function deviceModel(kind) {
       dmesh.userData.seed = i / 9; drops.add(dmesh);
     }
     g.add(drops); parts.water = drops;
+  } else if (kind === 'charger') {
+    // A phone charger: a small stool, a phone lying on it, the charger brick and its cable.
+    // Its "charging" bar on the phone glows lavender while it is on.
+    height = 0.75;
+    for (const [x, z] of [[-0.14, -0.1], [0.14, -0.1], [-0.14, 0.1], [0.14, 0.1]]) g.add(at(cyl(0.02, 0.02, 0.45, m.steel), x, 0.225, z));
+    g.add(at(box(0.4, 0.04, 0.3, m.white), 0, 0.47, 0));
+    g.add(at(box(0.14, 0.015, 0.26, m.dark), 0.02, 0.5, 0));                       // the phone
+    parts.ring = at(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.004, 0.12), new THREE.MeshStandardMaterial({ color: '#222', emissive: '#A9A4F7', emissiveIntensity: 0 })), 0.02, 0.51, 0);
+    g.add(parts.ring);
+    g.add(at(box(0.08, 0.08, 0.06, m.white), -0.24, 0.05, 0.12));                   // the brick at the socket
+    g.add(at(cyl(0.008, 0.008, 0.5, m.dark, 6), -0.17, 0.28, 0.06).rotateZ(-0.35)); // its cable up to the phone
   } else {
     height = 0.5;
     g.add(at(box(0.3, 0.12, 0.2, m.dark), 0, 0.06, 0));

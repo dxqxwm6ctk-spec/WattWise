@@ -59,3 +59,28 @@ def test_unknown_access_is_refused(conn):
     learned(conn, "pc", 180)
     with pytest.raises(actions.ActionError):
         actions.add_device(conn, "home", "kids", "x", "pc", True, access="anything")
+
+
+# ---------- the real lab: no working meter yet, and no relay for a new device ----------
+
+def test_lab_device_from_label_watts_is_marked_not_measured(conn):
+    d = actions.add_device(conn, "lab", "lab", "شاحن الموبايل", "charger", True, label_w=10)
+    assert d["signature_w"] == 10 and d["signature_measured"] == 0 and d["added"] == 1
+
+
+def test_lab_device_has_no_relay_so_the_agent_never_switches_it(conn):
+    d = actions.add_device(conn, "lab", "lab", "شاحن الموبايل", "charger", True, access="approval", label_w=10)
+    assert d["allow"] == 0
+    assert not policy.check_switch(d, False, policy.AGENT, None).allowed
+
+
+def test_without_meter_step_or_label_watts_nothing_is_added(conn):
+    with pytest.raises(actions.ActionError):
+        actions.add_device(conn, "lab", "lab", "شاحن", "charger", True)
+
+
+def test_lab_new_device_shows_in_state_with_no_relay_flag(conn):
+    from backend import state
+    actions.add_device(conn, "lab", "lab", "شاحن الموبايل", "charger", True, label_w=10)
+    devs = {d["name"]: d for d in state.build(conn, "lab")["devices"]}
+    assert devs["شاحن الموبايل"]["no_relay"] is True and devs["اللمبة"]["no_relay"] is False

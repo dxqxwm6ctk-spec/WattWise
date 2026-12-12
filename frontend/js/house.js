@@ -11,8 +11,8 @@
  * Works offline: no internet, no external library. Served by our own backend.
  */
 
-import { createHouse } from './house3d.js?v=3';
-import { renderPlan } from './house2d.js?v=7';
+import { createHouse } from './house3d.js?v=4';
+import { renderPlan } from './house2d.js?v=8';
 
 const { esc, fmt } = WW;
 const $ = id => document.getElementById(id);
@@ -70,11 +70,13 @@ const ICON = {
   other: `<rect x="14" y="14" width="20" height="20" rx="5" class="body"/><path d="M20 8v6M28 8v6M24 34v8" class="stand"/>`,
   pump: `<circle cx="18" cy="30" r="9" class="body"/><path d="M27 30h12M33 30V10h7M18 21v-9" class="stand"/>`,
   ev: `<rect x="12" y="6" width="18" height="32" rx="3" class="body"/><path d="M22 14l-4 8h6l-4 8M30 16h4a3 3 0 0 1 3 3v12" class="stand"/>`,
+  charger: `<rect x="8" y="16" width="14" height="16" rx="3" class="body"/><path d="M12 16v-5M18 16v-5M22 24h6q4 0 4 4v8" class="stand"/>
+            <rect x="27" y="22" width="14" height="22" rx="3" class="screen"/><path d="M35 29l-3 5h4l-3 5" class="led-line"/>`,
 };
 const icon = kind => `<svg viewBox="0 0 48 48" class="ico k-${esc(kind)}" aria-hidden="true">${ICON[kind] || ICON.other}</svg>`;
 const KIND_AR = { ac: 'مكيّف', fan: 'مروحة', light: 'إنارة', heater: 'سخّان', tv: 'تلفزيون', washer: 'غسالة', fridge: 'ثلاجة',
   fire_alarm: 'إنذار حريق', emergency_light: 'إنارة طوارئ', router: 'راوتر', pc: 'كمبيوتر', other: 'جهاز',
-  pump: 'مضخة ماء', ev: 'شاحن سيارة' };
+  pump: 'مضخة ماء', ev: 'شاحن سيارة', charger: 'شاحن' };
 
 // ---------- labels over the 3D scene ----------
 function buildPins() {
@@ -281,7 +283,7 @@ function renderRoom() {
   const devs = st.devices.filter(d => d.room === room.id);
   const list = devs.map(d => {
     const locked = d.tier === 'T2';
-    const status = locked ? 'ممنوع: جهاز حرج محمي برمجيًا' : !d.allow ? 'حسّاس: يحتاج تأكيدًا' : d.agent_off === 2 ? 'أطفأه الوكيل وأكّد العدّاد' : d.agent_off === 1 ? 'أطفأه الوكيل، جارٍ التحقق…' : '';
+    const status = locked ? 'ممنوع: جهاز حرج محمي برمجيًا' : d.no_relay ? 'بدون ريلاي: تشغيله باليد، والوكيل يراقب فقط' : !d.allow ? 'حسّاس: يحتاج تأكيدًا' : d.agent_off === 2 ? 'أطفأه الوكيل وأكّد العدّاد' : d.agent_off === 1 ? 'أطفأه الوكيل، جارٍ التحقق…' : '';
     return `
       <div class="dv${ui.device === d.id ? ' sel' : ''}" data-act="device" data-id="${esc(d.id)}">
         <div class="dv-ico${d.is_on ? ' on' : ''}">${icon(d.kind)}</div>
@@ -446,10 +448,16 @@ function closeTour() {
 // 2) how WattWise gets to know it: learn its step from the main meter, or a smart plug
 // 3) what the agent may do with it. Then it appears in the 3D house and on the dashboard.
 const ADD_KINDS = [['ac', 'مكيّف'], ['light', 'مصباح'], ['fan', 'مروحة'], ['heater', 'سخّان ماء'], ['tv', 'تلفاز'], ['washer', 'غسّالة'],
-  ['pc', 'حاسوب'], ['router', 'راوتر'], ['fridge', 'ثلاجة'], ['pump', 'مضخة ماء'], ['ev', 'شاحن سيارة'], ['other', 'غير ذلك']];
+  ['pc', 'حاسوب'], ['router', 'راوتر'], ['fridge', 'ثلاجة'], ['pump', 'مضخة ماء'], ['ev', 'شاحن سيارة'], ['charger', 'شاحن موبايل'], ['other', 'غير ذلك']];
 const LOCKED_KINDS = ['fridge'];
+// A starting value for "watts from the label" (the human corrects it from the real label).
+const LABEL_W = { ac: 1100, light: 40, fan: 45, heater: 2000, tv: 110, washer: 500, pc: 150, router: 12, fridge: 150,
+  pump: 750, ev: 3700, charger: 10, other: 50 };
+// The real lab before its PZEM works: the meter cannot measure a step, so the watts come from the label.
+const meterCanMeasure = () => !(st.source === 'device' && !st.online);
+const realSite = () => st.source === 'device';
 function openAdd(roomId) {
-  ui.add = { step: 1, kind: null, name: '', room: roomId || ui.room || (st.rooms[0] && st.rooms[0].id), via: 'meter', access: 'approval', max: 25, busy: false };
+  ui.add = { step: 1, kind: null, name: '', room: roomId || ui.room || (st.rooms[0] && st.rooms[0].id), via: meterCanMeasure() ? 'meter' : 'label', access: realSite() ? 'manual' : 'approval', max: 25, labelW: '', busy: false };
   renderAdd();
 }
 function closeAdd(cancelLearning) {
@@ -460,7 +468,7 @@ function renderAdd() {
   const el = $('addp'), a = ui.add;
   el.hidden = !a; el.classList.toggle('open', !!a);
   if (!a) return;
-  const typing = document.activeElement && document.activeElement.id === 'add-name';
+  const typing = document.activeElement && ['add-name', 'add-w'].includes(document.activeElement.id);
   const steps = [1, 2, 3].map(i => `<span class="${i <= a.step ? 'on' : ''}"></span>`).join('');
   const head = `<div class="add-h"><h2>إضافة جهاز</h2><button class="add-x" data-act="add-close" aria-label="إغلاق">✕</button></div><div class="add-steps">${steps}</div>`;
   let body = '';
@@ -485,19 +493,35 @@ function renderAdd() {
           <p><span class="mono" dir="ltr">≈ ${L.learned_w} W ≈ ${fmt(L.learned_w / 1000 * price, 2)} JD</span>/ساعة</p>
           <small>تقديري من القفزة على العدّاد${L.learned_pf != null ? ` · PF <span class="mono" dir="ltr">${fmt(L.learned_pf, 2)}</span>` : ''}</small></div>`;
     }
+    if (a.via === 'label') {
+      if (a.labelW === '') a.labelW = String(LABEL_W[a.kind] || 50);
+      live = `<div><label class="add-lbl" for="add-w">كم واط مكتوب على ملصق الجهاز؟</label>
+          <div style="display:flex;align-items:center;gap:10px"><input class="add-f mono" id="add-w" type="number" min="1" max="3500" inputmode="numeric" value="${esc(a.labelW)}" style="width:110px;text-align:center" dir="ltr"><span>واط</span></div></div>
+        <span class="note">رقم تقديري من الملصق، مش قياس. ${meterCanMeasure() ? '' : 'عدّاد المختبر (PZEM) لسّا ما بقرأ، '}ولما يقيسه العدّاد فعلًا بنعرف بصمته الحقيقية.</span>`;
+    }
+    const meterOpt = meterCanMeasure()
+      ? `<button class="opt${a.via === 'meter' ? ' sel' : ''}" data-act="add-via" data-v="meter"><i></i><div><b>أتعلّمه من العدّاد</b><span>شغّل الجهاز، وأنا أقيس القفزة بالواط على العدّاد الرئيسي.</span></div></button>`
+      : `<button class="opt" disabled><i></i><div><b>أتعلّمه من العدّاد</b><span>غير متاح الآن: عدّاد المختبر (PZEM) لا يرسل قراءات.</span></div></button>`;
     body = `<p class="add-q">٢ · كيف أتعرّف عليه؟</p>
-      <button class="opt${a.via === 'meter' ? ' sel' : ''}" data-act="add-via" data-v="meter"><i></i><div><b>أتعلّمه من العدّاد</b><span>شغّل الجهاز، وأنا أقيس القفزة بالواط على العدّاد الرئيسي.</span></div></button>
+      ${meterOpt}
+      <button class="opt${a.via === 'label' ? ' sel' : ''}" data-act="add-via" data-v="label"><i></i><div><b>من الملصق (تقديري)</b><span>أكتب الواط المكتوب على الجهاز أو شاحنه.</span></div></button>
       <button class="opt${a.via === 'plug' ? ' sel' : ''}" data-act="add-via" data-v="plug"><i></i><div><b>عبر قابس ذكي (Wi-Fi)</b><span>أقيسه مباشرة وأستطيع فصله بعد موافقتك.</span></div></button>
       ${a.via === 'plug' ? `<a class="add-go acc" style="display:grid;place-items:center;text-decoration:none" href="app.html?site=${encodeURIComponent(WW.site)}&open=plug" target="_blank" rel="noopener">افتح معالج القابس الذكي</a>
         <span class="note">يفتح صفحة الهاتف ويبحث عن القابس على الشبكة.</span>` : live}
-      <button class="add-go" data-act="add-next" ${a.via === 'meter' && L && L.status === 'done' ? '' : 'disabled'}>التالي</button>
+      <button class="add-go" data-act="add-next" ${(a.via === 'meter' && L && L.status === 'done') || (a.via === 'label' && Number(a.labelW) >= 1) ? '' : 'disabled'}>التالي</button>
       <button class="add-back" data-act="add-back">→ رجوع</button>`;
   } else {
     const locked = LOCKED_KINDS.includes(a.kind);
     if (locked) a.access = 'protected';
     const o = (k, t, d) => `<button class="opt${a.access === k ? ' sel' : ''}" data-act="add-access" data-v="${k}" ${locked && k !== 'protected' ? 'disabled' : ''}><i></i><div><b>${t}</b><span>${d}</span></div></button>`;
+    // The lab's relays are only on the lamp and the fan: a new device there can be watched, not switched.
+    const noRelay = realSite();
+    if (noRelay && a.access === 'approval') a.access = 'manual';
+    const oa = noRelay
+      ? `<button class="opt" disabled><i></i><div><b>أقترح إطفاءه، وأنتظر موافقتك</b><span>غير متاح: ما في ريلاي على هذا الجهاز (الريليه للّمبة والمروحة فقط).</span></div></button>`
+      : o('approval', 'أقترح إطفاءه، وأنتظر موافقتك', 'مثلًا حين يعمل في غرفة فارغة أو أطول من المعتاد.');
     body = `<p class="add-q">٣ · ماذا يُسمح للوكيل أن يفعل؟</p>
-      ${o('approval', 'أقترح إطفاءه، وأنتظر موافقتك', 'مثلًا حين يعمل في غرفة فارغة أو أطول من المعتاد.')}
+      ${oa}
       ${o('manual', 'يدوي فقط', 'أراقبه وأنبّهك، ولا أقترح أي إجراء.')}
       ${o('protected', 'محمي، لا يُطفأ أبدًا 🔒', 'يُضاف إلى قواعد حارس السياسات، مثل الثلاجة.')}
       ${a.kind === 'pump' ? `<div><label class="add-lbl" for="add-max">نبّهني إذا عملت المضخة أكثر من</label>
@@ -563,12 +587,13 @@ WW.onAction({
     a.busy = true; renderAdd();
     try {
       const d = await WW.post('/devices', { kind: a.kind, room: a.room, name: a.name.trim() || kindName, access: a.access,
-        max_min: a.kind === 'pump' ? Number(a.max) || null : null });
+        max_min: a.kind === 'pump' ? Number(a.max) || null : null,
+        label_w: a.via === 'label' ? Number(a.labelW) : null });
       closeAdd(false);
       ui.room = d.room; ui.device = d.id;
       await refresh();
       if (scene3d) scene3d.focusRoom(d.room);
-      toast(`أُضيف «${d.name}». يظهر الآن في البيت ولوحة التحكم.`);
+      toast(`أُضيف «${d.name}». يظهر الآن ${realSite() ? 'في المختبر' : 'في البيت'} ولوحة التحكم.`);
     } catch (e) { toast(e.message); a.busy = false; renderAdd(); }
   },
   'tour-do': () => { const a = TOUR[ui.tour].action && TOUR[ui.tour].action(); if (a) return act(a.run, 'تم ✓'); },
@@ -577,6 +602,11 @@ document.addEventListener('input', ev => {
   if (!ui.add) return;
   if (ev.target.id === 'add-name') ui.add.name = ev.target.value;
   if (ev.target.id === 'add-max') ui.add.max = ev.target.value;
+  if (ev.target.id === 'add-w') {
+    ui.add.labelW = ev.target.value;
+    const next = document.querySelector('#addp [data-act="add-next"]');   // no redraw while typing
+    if (next) next.disabled = !(Number(ev.target.value) >= 1);
+  }
 });
 document.addEventListener('keydown', ev => {
   if (ui.add && ev.key === 'Escape') { closeAdd(true); return; }

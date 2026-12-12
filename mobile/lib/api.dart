@@ -71,8 +71,9 @@ class WattWiseApi {
   Future<void> setpoint(String id, num value) => post('/devices/$id/setpoint', {'value': value});
   Future<void> startLearning(String kind) => post('/learn', {'kind': kind});
   Future<void> cancelLearning() => delete('/learn');
-  Future<void> addDevice({required String kind, required String room, required String name, required bool allow}) =>
-      post('/devices', {'kind': kind, 'room': room, 'name': name, 'allow': allow});
+  // labelW: watts from the device's label, when the meter cannot measure (lab without a working PZEM).
+  Future<void> addDevice({required String kind, required String room, required String name, required bool allow, num? labelW}) =>
+      post('/devices', {'kind': kind, 'room': room, 'name': name, 'allow': allow, 'label_w': ?labelW});
 
   // --- warnings: "أطفئه؟" only creates an approval request, it switches nothing ---
   Future<void> alertAct(int id) => post('/alerts/$id/act');

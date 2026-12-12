@@ -50,6 +50,7 @@ def build(conn, site: str) -> dict:
 
     plug_rows = smartplugs.by_device(conn, site)
     devices = []
+    real_site = config.load_sites()[site]["source"] == "device"
     for d in devs:
         pr = plug_rows.get(d["id"])
         live = pr["power_w"] if pr and pr["meters"] and pr["online"] and pr["power_w"] is not None else None
@@ -62,6 +63,8 @@ def build(conn, site: str) -> dict:
             "signature_pf": d["signature_pf"], "load_type": nilm.load_type_ar(d["signature_pf"]),
             "added": bool(d["added"]), "agent_off": d["agent_off"],
             "plug": smartplugs.public(plug_rows.get(d["id"])),
+            # Added to the real lab with no relay or plug on it: watched only, switched by hand.
+            "no_relay": real_site and d.get("relay_channel") is None and pr is None,
         })
 
     pending = actions.pending_approval(conn, site)

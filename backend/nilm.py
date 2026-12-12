@@ -49,7 +49,7 @@ NOISY_UNKNOWN_MIN_W = 100  # on the noisy main meter only big unknown devices ar
 # (kind, Arabic label, watts min, watts max, pf min, pf max)
 GUESSES = [
     ("light", "مصباح LED صغير", 2, 15, 0.45, 0.95),
-    ("other", "شاحن هاتف", 3, 25, 0.3, 0.62),
+    ("charger", "شاحن هاتف", 3, 25, 0.3, 0.62),
     ("router", "راوتر أو مودم", 5, 15, 0.45, 0.75),
     ("light", "مصباح LED كبير", 15, 60, 0.9, 0.97),
     ("light", "لمبة عادية (توهّج أو هالوجين)", 25, 150, 0.97, 1.0),
