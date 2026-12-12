@@ -40,7 +40,9 @@ function bar() {
       : `<span class="pill off live" style="--c:#FFB35C"><i></i>بلا إنترنت · يعمل محليًا${net.forced ? ' (محاكاة)' : ''}</span>`;
   const meterPill = st.online
     ? `<span class="pill live" style="--c:#4ADE80"><i></i>العدّاد <b class="n">${fmt(st.meter.power_w, 0)} W</b></span>`
-    : '<span class="pill" style="--c:#FF9C8A"><i></i>لا توجد قراءات · الوضع الآمن</span>';
+    : st.sensors_online
+      ? '<span class="pill" style="--c:#FFB35C"><i></i>الحساسات متصلة · بلا عدّاد · لا إجراءات تلقائية</span>'
+      : '<span class="pill" style="--c:#FF9C8A"><i></i>لا توجد قراءات · الوضع الآمن</span>';
   const brain = st.agent.brain || {};
   const brainPill = `<span class="pill brain" title="${esc(brain.reason_ar)}">العقل: ${brain.mode === 'llm' ? 'نموذج AI' : 'قواعد محلية'} + حارس السياسات</span>`;
   const sim = st.source === 'simulator';

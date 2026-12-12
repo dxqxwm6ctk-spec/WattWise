@@ -85,6 +85,7 @@ const WW = (() => {
 
   function agentLabel(st) {
     const a = st.agent;
+    if (!st.online && st.sensors_online) return { label: 'الحساسات متصلة · بلا عدّاد · لا إجراءات تلقائية', color: '#F2B544' };
     if (!st.online) return { label: 'لا توجد قراءات · الوضع الآمن', color: '#E8553F' };
     if (a.estop) return { label: 'متوقف (طوارئ)', color: '#E8553F' };
     if (a.safe_mode) return { label: 'الوضع الآمن · بلا اتصال', color: '#F2B544' };

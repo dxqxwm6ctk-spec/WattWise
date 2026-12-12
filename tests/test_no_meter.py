@@ -6,7 +6,7 @@ and the agent must take no automatic action at all without meter data.
 
 import pytest
 
-from backend import actions, agent, config, db
+from backend import actions, agent, config, db, state
 
 
 @pytest.fixture
@@ -51,3 +51,10 @@ def test_human_can_still_switch_by_hand(conn):
 def test_estop_button_works_without_meter(conn):
     actions.ingest(conn, sensors_only(estop=True))
     assert actions.flag(conn, "estop", "lab")
+
+
+def test_state_says_sensors_online_but_no_meter(conn):
+    actions.ingest(conn, sensors_only(occupied=True))
+    st = state.build(conn, "lab")
+    assert st["online"] is False          # no meter -> no automatic actions
+    assert st["sensors_online"] is True   # but the room sensors are live

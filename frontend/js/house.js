@@ -570,7 +570,7 @@ async function refresh() {
   const sig = ($('scene').clientWidth < 600 ? 'n|' : 'w|') + st.rooms.map(r => r.id).join() + '|' + st.devices.map(d => d.id + d.room + d.kind).join();
   if (sig !== built) { built = sig; build(); }
   $('site-name').textContent = '· ' + st.site_name;
-  $('site-sub').textContent = `${st.clock}${st.source === 'simulator' ? ' · محاكاة ×60' : ' · جهاز حقيقي'} · ${st.online ? 'متصل' : 'لا توجد قراءات (الوضع الآمن)'}`;
+  $('site-sub').textContent = `${st.clock}${st.source === 'simulator' ? ' · محاكاة ×60' : ' · جهاز حقيقي'} · ${st.online ? 'متصل' : st.sensors_online ? 'الحساسات متصلة · بلا عدّاد' : 'لا توجد قراءات (الوضع الآمن)'}`;
   update();
 }
 
