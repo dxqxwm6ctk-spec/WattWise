@@ -23,8 +23,8 @@
 ## Structure
 - `lib/api.dart`: HTTP client for the backend API
 - `lib/main.dart`: app shell, server address, 1-second polling, tab bar
-- `lib/screens/`: home (approval card), devices (+ add-device wizard), bill, safety
-- `lib/widgets/meter_widgets.dart`: gauge, odometer, room bars
+- `lib/screens/`: home (approval card), devices (+ add-device wizard, smart plugs), schedules, bill, safety, QR scan
+- `lib/widgets/`: device visuals, assistant (goal, commands), bill photo, fingerprint card
 - `lib/theme.dart`: colours from the design
 
 All safety rules are enforced on the server (Policy Guard). The app only sends requests;

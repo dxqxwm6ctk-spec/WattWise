@@ -240,9 +240,9 @@ function renderApproval() {
         <button class="btn-lime" data-act="approve" data-id="${p.id}">موافق</button>
         <button class="btn-ghost" data-act="reject" data-id="${p.id}">رفض</button>
       </div>
-      <div class="note">إن انتهت المهلة دون رد فلن يحدث شيء. عدم الرد لا يعني الموافقة.</div>`;
+      <div class="note">إن انتهت المهلة دون رد فلن يحدث شيء.</div>`;
   } else {
-    const msg = !la ? 'لا توجد طلبات. يطلب الوكيل موافقتك قبل إطفاء أي جهاز.'
+    const msg = !la ? 'لا توجد طلبات.'
       : { approved: `آخر طلب: وافقت ✓ (${esc(la.device_name || '')})`, rejected: `آخر طلب: رفضت، فلم يحدث شيء (${esc(la.device_name || '')})`,
           expired: 'آخر طلب: انتهت المهلة، فلم يحدث شيء', blocked: 'آخر طلب: حارس السياسات منع التنفيذ', cancelled: 'آخر طلب: أُلغي' }[la.status] || '';
     html = `<div class="label">الموافقة</div><div class="ap-idle">${msg}</div>`;
@@ -285,7 +285,7 @@ function renderRoom() {
       <div class="ap-btns"><button class="btn-amber" data-act="confirm-off" data-id="${esc(conf.id)}">أطفئه</button><button class="btn-ghost" data-act="confirm-cancel">لا</button></div></div>` : ''}
     <div class="dvs">${list || '<div class="note">لا توجد أجهزة في هذه الغرفة.</div>'}</div>
     <button class="tb" style="justify-content:center;height:44px" data-act="add-here" data-id="${esc(room.id)}">+ إضافة جهاز في ${esc(room.name)}</button>
-    <div class="note">أنت صاحب البيت: ضغطتك هي الموافقة، وتُسجَّل في سجل القرارات. أما الوكيل فلا يُطفئ شيئًا إلا بعد موافقتك.</div>`);
+    <div class="note">ضغطتك تُسجَّل في سجل القرارات. الوكيل لا يُطفئ شيئًا إلا بموافقتك.</div>`);
 }
 
 // ---------- NILM-lite: recognise the last step on the meter ----------
@@ -342,37 +342,37 @@ function renderPrint() {
 const GOAL_TEXT = 'خفّض استهلاك البيت ١٥٪ هذا الأسبوع دون تجاوز حدود الراحة';
 const TOUR = [
   { t: 'هذا بيت رقمي (Digital Twin)', spot: ['#stage'], cam: () => scene3d.home(),
-    body: () => `في كل غرفة حسّاسات (حركة، حرارة، إضاءة) وأجهزة. الخطوط المضيئة هي الكهرباء الخارجة من <b>عدّاد واحد</b> إلى كل جهاز يعمل، وتزداد سرعتها كلما زاد الاستهلاك. ${st.source === 'simulator' ? 'البيانات هنا تركيبية من المحاكي، وتمرّ عبر الـ API نفسه الذي يستخدمه الجهاز الحقيقي.' : 'القراءات هنا حقيقية من ESP32 والعدّاد PZEM.'}` },
+    body: () => `كل غرفة فيها حسّاسات (حركة، حرارة، إضاءة) وأجهزة. الخطوط المضيئة هي الكهرباء من <b>عدّاد واحد</b> إلى كل جهاز يعمل. ${st.source === 'simulator' ? 'البيانات من المحاكي، عبر نفس الـ API الذي يستخدمه ESP32.' : 'القراءات من ESP32.'}` },
   { t: '١ · نعطي الوكيل هدفًا، لا سؤالًا', spot: ['#hud-agent', '.pipe'], cam: () => scene3d.home(),
-    body: () => st.goal ? `الهدف الحالي: «${esc(st.goal.text)}». قسّمه الوكيل بنفسه إلى ${st.steps.length} خطوات تظهر في الأعلى.`
-      : `اضغط الزر لنعطيه هدفًا: «${GOAL_TEXT}». وسيقسّمه إلى خطوات بنفسه.`,
+    body: () => st.goal ? `الهدف الحالي: «${esc(st.goal.text)}». قسّمه الوكيل إلى ${st.steps.length} خطوات (في الأعلى).`
+      : `اضغط الزر لإعطائه الهدف: «${GOAL_TEXT}».`,
     action: () => !st.goal && { label: 'أعطِ الوكيل الهدف', run: () => WW.post('/goal', { text: GOAL_TEXT }) } },
   { t: '٢ · يقرأ العدّاد والحسّاسات', spot: ['.pin.meter', '#hud-meter', '.pin.room'], cam: () => scene3d.focusPoint(scene3d.anchors.meter, 7),
-    body: () => `العدّاد الآن: <b class="mono" dir="ltr">${fmt(st.meter.power_w, 0)} W</b>، والجهد <b class="mono" dir="ltr">${fmt(st.meter.voltage_v, 0)} V</b>. فوق كل غرفة: الإشغال (حسّاس الحركة يعطي فقط فارغة/مشغولة، بلا كاميرات)، والحرارة، والاستهلاك.` },
+    body: () => `العدّاد الآن: <b class="mono" dir="ltr">${fmt(st.meter.power_w, 0)} W</b>، والجهد <b class="mono" dir="ltr">${fmt(st.meter.voltage_v, 0)} V</b>. فوق كل غرفة: مشغولة/فارغة (بلا كاميرات)، والحرارة، والاستهلاك.` },
   { t: '٣ · يتعرّف على كل جهاز من بصمته', spot: ['#p-print'], cam: () => scene3d.home(),
-    body: () => `لا يوجد عدّاد لكل جهاز. عند إطفاء جهاز تنخفض قراءة العدّاد «درجة»، فيقارن الوكيل حجمها بالبصمات التي تعلّمها ويعرف أي جهاز هو. تُسمّى هذه التقنية NILM.` },
+    body: () => `عدّاد واحد للبيت. عند إطفاء جهاز تنخفض القراءة «درجة»، ويقارن الوكيل حجمها بالبصمات المحفوظة (NILM).` },
   { t: '٤ · يكشف الهدر', spot: () => [demoRoomSel(), '#p-room'], cam: () => scene3d.focusRoom(demoRoomId()),
     body: () => { const w = st.rooms.find(r => r.waste);
-      return w ? `وجد هدرًا في <b>${esc(w.name)}</b>: الغرفة فارغة وفيها جهاز يعمل. لاحظ أن الغرفة أصبحت حمراء.`
-        : st.source === 'simulator' ? 'اضغط الزر لنصنع هدرًا: غرفة فارغة والمكيّف يعمل والشباك مفتوح. انتظر ثوانٍ وسيكتشفه الوكيل.'
-        : 'في المختبر: غطِّ حسّاس الحركة (لتبدو الغرفة فارغة) والمروحة تعمل، ثم انتظر قليلًا.'; },
+      return w ? `هدر في <b>${esc(w.name)}</b>: الغرفة فارغة وفيها جهاز يعمل.`
+        : st.source === 'simulator' ? 'اضغط الزر: غرفة فارغة والمكيّف يعمل والشباك مفتوح.'
+        : 'في المختبر: غطِّ حسّاس الحركة والجهاز يعمل، ثم انتظر.'; },
     action: () => st.source === 'simulator' && !st.pending && { label: 'اصنع هدرًا', run: () => WW.post('/scenario', { name: 'bedroom_empty_window' }) } },
   { t: '٥ · يطلب موافقتك قبل أي إجراء', spot: ['#p-approval'], cam: () => scene3d.focusRoom(demoRoomId()),
-    body: () => st.pending ? `هذه بطاقة الموافقة (تظهر نفسها على الهاتف، ويُصدر الجهاز صوت تنبيه). <b>اضغط موافق أو رفض بنفسك.</b> إن رفضت أو لم تردّ فلن يحدث شيء.`
+    body: () => st.pending ? `بطاقة الموافقة (نفسها على الهاتف). <b>اضغط موافق أو رفض.</b> الرفض أو عدم الرد = لا شيء يحدث.`
       : st.last_approval ? `آخر قرار: ${esc({ approved: 'وافقت', rejected: 'رفضت، فلم يحدث شيء', expired: 'انتهت المهلة، فلم يحدث شيء', blocked: 'حارس السياسات منعه', cancelled: 'أُلغي' }[st.last_approval.status] || '')}.`
-      : 'لا يوجد طلب بعد. ارجع خطوة واصنع هدرًا، أو انتظر الوكيل.' },
+      : 'لا يوجد طلب بعد. ارجع خطوة واصنع هدرًا.' },
   { t: '٦ · الريليه ينفّذ والعدّاد يتحقّق', spot: () => [pendingOrLastDevSel(), '#p-print', '.pin.meter'], cam: () => scene3d.focusRoom(demoRoomId()),
     body: () => { const s = lastStep(); const v = st.devices.find(d => d.agent_off === 2);
-      return `بعد موافقتك، يرسل الوكيل أمرًا إلى الريليه فينطفئ الجهاز فعليًا (لاحظ توقّف الحركة وانطفاء الخط). ثم يقيس العدّاد: ${s && s.match ? `انخفض بمقدار <b class="mono" dir="ltr">${Math.abs(Math.round(s.d))} W</b> وطابق بصمة ${esc(s.match.dev.name)}.` : 'يجب أن يرى انخفاضًا بحجم بصمة الجهاز.'} ${v ? `✓ ${esc(v.name)}: تأكّد بالعدّاد.` : ''}`; } },
+      return `بعد موافقتك يُطفئ الريليه الجهاز، ثم يتحقّق العدّاد: ${s && s.match ? `انخفض بمقدار <b class="mono" dir="ltr">${Math.abs(Math.round(s.d))} W</b> وطابق بصمة ${esc(s.match.dev.name)}.` : 'ينتظر انخفاضًا بحجم بصمة الجهاز.'} ${v ? `✓ ${esc(v.name)}: تأكّد بالعدّاد.` : ''}`; } },
   { t: '🚗 · شاحن السيارة الكهربائية', when: () => !!st.ev, spot: ['.pin.car', '.pin[data-pin^="dev:ev"]'],
     cam: () => scene3d.anchors.car && scene3d.focusPoint(scene3d.anchors.car, 8),
     body: () => { const e = st.ev;
       return e.charging
-        ? `السيارة تشحن بقدرة <b class="mono" dir="ltr">${fmt(e.power_w / 1000, 1)} kW</b>. تعرّف الوكيل على الشاحن من <b>البصمة</b>: درجة +${fmt((e.recognized_step_w || 0) / 1000, 1)} kW على العدّاد. البطارية ${Math.round(e.soc_pct || 0)}٪ ${e.minutes_to_target > 0 ? `وتحتاج ${Math.floor(e.minutes_to_target / 60)} س و${e.minutes_to_target % 60} د للوصول إلى ${e.target_soc}٪.` : `ووصلت إلى الهدف (${e.target_soc}٪).`} يرسل إشعارًا عند بدء الشحن وانتهائه (kWh والدنانير). وفي المساء، إذا اقترب البيت من حد القاطع، يقترح تأجيل الشحن إلى منتصف الليل، <b>بشرط</b> أن تكون السيارة جاهزة قبل ${esc(e.ready_by)}، وينتظر موافقتك.`
-        : `اضغط الزر: تصل السيارة ببطارية ٣٠٪ وتُوصَل بالشاحن (7.4 kW). لاحظ إضاءة الكابل وقفزة العدّاد، وكيف يتعرّف الوكيل عليها من بصمتها.`; },
+        ? `تشحن بـ <b class="mono" dir="ltr">${fmt(e.power_w / 1000, 1)} kW</b>، وعرفها الوكيل من البصمة (+${fmt((e.recognized_step_w || 0) / 1000, 1)} kW). البطارية ${Math.round(e.soc_pct || 0)}٪ ${e.minutes_to_target > 0 ? `وتحتاج ${Math.floor(e.minutes_to_target / 60)} س و${e.minutes_to_target % 60} د للوصول إلى ${e.target_soc}٪.` : `ووصلت إلى الهدف (${e.target_soc}٪).`} إذا اقترب البيت من حد القاطع، يقترح تأجيل الشحن (جاهزة قبل ${esc(e.ready_by)}) وينتظر موافقتك.`
+        : `اضغط الزر: تصل السيارة ببطارية ٣٠٪ وتبدأ الشحن (7.4 kW).`; },
     action: () => st.ev && !st.ev.charging && st.source === 'simulator' && { label: 'وصول السيارة', run: () => WW.post('/scenario', { name: 'ev_arrives' }) } },
   { t: '٧ · التوفير مُقاس، والأمان برمجي', spot: ['#hud-meter', '.chip.locked'], cam: () => scene3d.home(),
-    body: () => `لا نعرض إلا التوفير الذي قاسه العدّاد: <b class="mono" dir="ltr">${fmt(st.savings.kwh, 2)} kWh</b> = <b class="mono" dir="ltr">${fmt(st.savings.jod, 3)} JD</b>. الأجهزة التي عليها 🔒 (الثلاجة، إنذار الحريق) لا يمكن لأحد إطفاؤها، والمنع مكتوب في الكود لا في الذكاء الاصطناعي. وزر الطوارئ يعيد كل شيء إلى وضعه الطبيعي.` },
+    body: () => `لا نعرض إلا التوفير الذي قاسه العدّاد: <b class="mono" dir="ltr">${fmt(st.savings.kwh, 2)} kWh</b> = <b class="mono" dir="ltr">${fmt(st.savings.jod, 3)} JD</b>. أجهزة 🔒 (الثلاجة، إنذار الحريق) ممنوع إطفاؤها في الكود. زر الطوارئ يعيد كل شيء لوضعه الطبيعي.` },
 ];
 
 function demoRoomId() {
@@ -466,7 +466,7 @@ function renderAdd() {
       <button class="opt${a.via === 'meter' ? ' sel' : ''}" data-act="add-via" data-v="meter"><i></i><div><b>أتعلّمه من العدّاد</b><span>شغّل الجهاز، وأنا أقيس القفزة بالواط على العدّاد الرئيسي.</span></div></button>
       <button class="opt${a.via === 'plug' ? ' sel' : ''}" data-act="add-via" data-v="plug"><i></i><div><b>عبر قابس ذكي (Wi-Fi)</b><span>أقيسه مباشرة وأستطيع فصله بعد موافقتك.</span></div></button>
       ${a.via === 'plug' ? `<a class="add-go acc" style="display:grid;place-items:center;text-decoration:none" href="app.html?site=${encodeURIComponent(WW.site)}&open=plug" target="_blank" rel="noopener">افتح معالج القابس الذكي</a>
-        <span class="note">معالج القابس على صفحة الهاتف: يبحث عن القابس على الشبكة ويضيف الجهاز.</span>` : live}
+        <span class="note">يفتح صفحة الهاتف ويبحث عن القابس على الشبكة.</span>` : live}
       <button class="add-go" data-act="add-next" ${a.via === 'meter' && L && L.status === 'done' ? '' : 'disabled'}>التالي</button>
       <button class="add-back" data-act="add-back">→ رجوع</button>`;
   } else {
