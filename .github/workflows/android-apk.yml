@@ -28,7 +28,8 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          # 21: the Android lint run inside the release build uses Java 21 APIs (List.removeLast).
+          java-version: "21"
 
       - uses: subosito/flutter-action@v2
         with:
