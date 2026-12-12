@@ -29,6 +29,9 @@ const ui = {
   busy: false,
 };
 
+// In the lab the "window" contact is a push button that stands in for a door (simulated, see CLAUDE.md).
+function contactName() { return WW.site === 'lab' ? 'الباب (محاكى)' : 'الشباك'; }
+
 function localGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function localSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
 
@@ -144,7 +147,7 @@ function update() {
     L.querySelector('.rl-w').textContent = fmt(r.power_w, 0) + ' W';
     const tag = pendRoom === r.id ? '<b class="t-pend">بانتظار موافقتك</b>'
       : r.waste ? '<b class="t-waste">هدر!</b>'
-      : r.window_open ? '<b class="t-win">الشباك مفتوح</b>' : '';
+      : r.window_open ? `<b class="t-win">${contactName()} مفتوح</b>` : '';
     const tagEl = $('pins').querySelector(`[data-rt="${r.id}"]`);
     if (tagEl.innerHTML !== tag) tagEl.innerHTML = tag;
   }
@@ -274,7 +277,7 @@ function renderRoom() {
       <div><span>الحركة (PIR)</span><b>${room.occupied == null ? '—' : room.occupied ? 'مشغولة' : 'فارغة'}</b></div>
       <div><span>الحرارة</span><b class="mono" dir="ltr">${room.temp_c == null ? '—' : fmt(room.temp_c, 1) + '°C'}</b></div>
       <div><span>الإضاءة</span><b class="mono" dir="ltr">${room.light == null ? '—' : fmt(room.light, 0) + ' lx'}</b></div>
-      <div><span>الشباك</span><b>${room.window_open == null ? '—' : room.window_open ? 'مفتوح' : 'مغلق'}</b></div>
+      <div><span>${contactName()}</span><b>${room.window_open == null ? '—' : room.window_open ? 'مفتوح' : 'مغلق'}</b></div>
       <div><span>الاستهلاك</span><b class="mono" dir="ltr">${fmt(room.power_w, 0)} W</b></div>
       <div><span>حدود الراحة</span><b class="mono" dir="ltr">${st.comfort.min_c}–${st.comfort.max_c}°C</b></div>
     </div>
