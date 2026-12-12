@@ -55,6 +55,10 @@ class RootPage extends StatefulWidget {
 
 class _RootPageState extends State<RootPage> {
   static const _urlKey = 'server_url';
+  // Which site the app shows (home = simulated house, lab = the real ESP32 room) and,
+  // for the online copy, the key that lets this phone switch the real lab devices.
+  static const _siteKey = 'site';
+  static const _controlKey = 'control_key';
   // What the "where is the server?" dialog can return besides a typed address.
   static const _choiceSearch = '#search';
   static const _choiceScan = '#scan';
@@ -144,15 +148,32 @@ class _RootPageState extends State<RootPage> {
     _connect(url);
   }
 
-  void _connect(String url) {
-    final site = kIsWeb ? (Uri.base.queryParameters['site'] ?? 'home') : 'home';
+  Future<void> _connect(String url) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    final saved = prefs.getString(_siteKey) ?? 'home';
+    final site = kIsWeb ? (Uri.base.queryParameters['site'] ?? saved) : saved;
     setState(() {
-      api = WattWiseApi(baseUrl: url.replaceAll(RegExp(r'/+$'), ''), site: site);
+      api = WattWiseApi(
+        baseUrl: url.replaceAll(RegExp(r'/+$'), ''),
+        site: site,
+        controlKey: prefs.getString(_controlKey) ?? '',
+      );
       st = null;
     });
     timer?.cancel();
     _refresh();
     timer = Timer.periodic(const Duration(seconds: 1), (_) => _refresh());
+  }
+
+  /// From the "الأمان" tab: show another site (home / lab) and remember it, with the control key.
+  Future<void> _changeSite(String site, String controlKey) async {
+    final a = api;
+    if (a == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_siteKey, site);
+    await prefs.setString(_controlKey, controlKey.trim());
+    await _connect(a.baseUrl);
   }
 
   Future<void> _askServer({bool notFound = false}) async {
@@ -251,7 +272,7 @@ class _RootPageState extends State<RootPage> {
       DevicesScreen(st: s, api: a, run: run),
       ScheduleScreen(st: s, api: a, run: run),
       BillScreen(st: s, api: a, run: run),
-      SafetyScreen(st: s, api: a, run: run, onChangeServer: _askServer),
+      SafetyScreen(st: s, api: a, run: run, onChangeServer: _askServer, onChangeSite: _changeSite),
     ];
     final body = ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 20), children: [
       if (connectionError != null) ...[

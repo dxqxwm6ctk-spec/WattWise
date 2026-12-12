@@ -263,7 +263,7 @@ function listen() {
     ui.goal = [...e.results].map(r => r[0].transcript).join(' ');
     const input = $('goal-in'); if (input) input.value = ui.goal;
   };
-  recog.onerror = e => toast(e.error === 'network' ? 'الإدخال الصوتي في كروم يحتاج إنترنت. اكتب الهدف، فالوكيل يعمل محليًا.' : 'الميكروفون غير متاح هنا. اكتب الهدف.');
+  recog.onerror = e => toast(WW.micError(e));
   recog.onend = () => { recog = null; ui.listening = false; renderAll(); if (ui.goal.trim()) toast('راجع النص ثم اضغط "إرسال".'); };
   ui.listening = true; renderAll();
   try { recog.start(); } catch (e) { recog = null; ui.listening = false; }

@@ -20,15 +20,24 @@ class ApiException implements Exception {
 }
 
 class WattWiseApi {
-  WattWiseApi({required this.baseUrl, this.site = 'home'});
+  WattWiseApi({required this.baseUrl, this.site = 'home', this.controlKey = ''});
 
   final String baseUrl; // for example http://192.168.1.10:8000
   final String site;
+  // Online copy only: changing a REAL device site (the lab) needs the control key
+  // (WATTWISE_CONTROL_KEY on the server). Empty on the laptop demo, where no key is needed.
+  final String controlKey;
+
+  Map<String, String> get _json => {
+        'Content-Type': 'application/json',
+        if (controlKey.isNotEmpty) 'X-Control-Key': controlKey,
+      };
 
   Uri _uri(String path) => Uri.parse('$baseUrl/api/sites/$site$path');
 
   /// The same server, another site (home / building / lab). Used by the schedule tab.
-  WattWiseApi forSite(String other) => other == site ? this : WattWiseApi(baseUrl: baseUrl, site: other);
+  WattWiseApi forSite(String other) =>
+      other == site ? this : WattWiseApi(baseUrl: baseUrl, site: other, controlKey: controlKey);
 
   Future<Map<String, dynamic>> schedules() async {
     final res = await http.get(_uri('/schedules')).timeout(const Duration(seconds: 4));
@@ -42,13 +51,13 @@ class WattWiseApi {
 
   Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async {
     final res = await http
-        .post(_uri(path), headers: {'Content-Type': 'application/json'}, body: jsonEncode(body ?? {}))
+        .post(_uri(path), headers: _json, body: jsonEncode(body ?? {}))
         .timeout(const Duration(seconds: 4));
     return _decode(res);
   }
 
   Future<void> delete(String path) async {
-    await http.delete(_uri(path)).timeout(const Duration(seconds: 4));
+    await http.delete(_uri(path), headers: _json).timeout(const Duration(seconds: 4));
   }
 
   // --- actions (each one goes through the Policy Guard on the server) ---
@@ -82,14 +91,14 @@ class WattWiseApi {
 
   Future<Map<String, dynamic>> checkPlug(Map<String, dynamic> target, String kind) async {
     final res = await http
-        .post(_uri('/plugs/check'), headers: {'Content-Type': 'application/json'}, body: jsonEncode({...target, 'kind': kind}))
+        .post(_uri('/plugs/check'), headers: _json, body: jsonEncode({...target, 'kind': kind}))
         .timeout(const Duration(seconds: 15));
     return _decode(res);
   }
 
   Future<void> addPlug(Map<String, dynamic> body) async {
     final res = await http
-        .post(_uri('/plugs'), headers: {'Content-Type': 'application/json'}, body: jsonEncode(body))
+        .post(_uri('/plugs'), headers: _json, body: jsonEncode(body))
         .timeout(const Duration(seconds: 15));
     _decode(res);
   }
@@ -130,7 +139,7 @@ class WattWiseApi {
   Future<Map<String, dynamic>> billPhoto(String imageB64) async {
     // Reading a photo can take up to a minute, so this one waits longer.
     final res = await http
-        .post(_uri('/bill/photo'), headers: {'Content-Type': 'application/json'}, body: jsonEncode({'image_b64': imageB64}))
+        .post(_uri('/bill/photo'), headers: _json, body: jsonEncode({'image_b64': imageB64}))
         .timeout(const Duration(seconds: 75));
     return _decode(res);
   }
