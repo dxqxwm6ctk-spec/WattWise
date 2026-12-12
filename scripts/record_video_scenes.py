@@ -166,7 +166,8 @@ def main():
             # Scene 3: the goal and the plan.
             tour_next(d)
             d.pause(3)
-            d.click(d.ctl("أعطِ الوكيل الهدف"))
+            if not d.click(d.ctl("أعطِ الوكيل الهدف")):
+                api(url, "/api/sites/home/goal", {"text": "خفّض استهلاك البيت ١٥٪ هذا الأسبوع دون تجاوز حدود الراحة"})
             d.pause(3)
             for t in ["قراءة العدّاد", "تعلّم بصمة", "كشف الهدر", "التخطيط", "انتظار موافقة", "التنفيذ", "التحقق بالعدّاد"]:
                 d.to(d.text(t), wait=1.0)
@@ -175,12 +176,10 @@ def main():
             d.pause(5)
             tour_next(d)
             d.pause(5)
-            tour_next(d)
-            d.pause(5)
-            # Scene 4: create waste in the bedroom.
-            tour_next(d)
-            d.pause(3)
-            d.click(d.ctl("اصنع هدرًا"))
+            # Scene 4: create waste in the bedroom (the tour is now on step 4).
+            d.pause(2)
+            if not d.click(d.ctl("اصنع هدرًا")):
+                api(url, "/api/sites/home/scenario", {"name": "bedroom_empty_window"})
             d.pause(12)
             d.click(d.text("غرفة النوم").last)
             d.pause(4)

@@ -13,3 +13,4 @@ firmware/**/config.h
 
 # Local Netlify folder
 .netlify
+video_clips/
