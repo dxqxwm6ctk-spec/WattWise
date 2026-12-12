@@ -628,8 +628,10 @@ export function createHouse(container, handlers) {
   // ---- animation loop ----
   const clock = new THREE.Clock();
   let raf = 0;
+  let paused = false;   // true while the flat plan view is shown: no 3D drawing, saves the laptop / phone
   function frame() {
     raf = requestAnimationFrame(frame);
+    if (paused) { clock.getDelta(); return; }
     const dt = Math.min(0.05, clock.getDelta()); const t = clock.elapsedTime;
     S.pulse = 0.5 + 0.5 * Math.sin(t * 4);
     if (S.tween) {
@@ -754,5 +756,6 @@ export function createHouse(container, handlers) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancelAnimationFrame(raf); else { clock.getDelta(); frame(); } });
   frame();
 
-  return { build, update, setView, focusRoom, focusPoint, project, get anchors() { return S.anchors; }, home: () => setView(S.view), get view() { return S.view; } };
+  return { build, update, setView, focusRoom, focusPoint, project, get anchors() { return S.anchors; }, home: () => setView(S.view), get view() { return S.view; },
+    setPaused: v => { paused = !!v; } };
 }
