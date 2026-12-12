@@ -2,7 +2,7 @@
 
 وكيل ذكاء اصطناعي بيقلّل استهلاك الكهرباء: بتعطيه **هدف**، بيقسّمه لخطوات، بيقرأ العدّاد والحسّاسات، بيكشف الهدر، **بيطلب موافقتك**، بيطفي الجهاز، وبيتأكد من التوفير بالعدّاد.
 
-An AI agent that lowers a building's electricity use. You give it a goal; it splits it into steps, reads one power meter and room sensors, detects waste, asks a human to approve, switches the load, and verifies the saving with the meter. RoboCraft 2.0.0, track 02 (Green Economy & Energy).
+An AI agent that lowers a building's electricity use. You give it a goal; it splits it into steps, reads one power meter and room sensors, detects waste, asks a human to approve, switches the load, and verifies the saving with the meter. Built by team **AI Geeks** for RoboCraft 2.0.0, track 02 (Green Economy & Energy).
 
 ## Run it
 
