@@ -6,6 +6,7 @@ committed. Defaults are chosen to be safe for a demo.
 
 import json
 import os
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +26,15 @@ def _load_dotenv() -> None:
 
 
 _load_dotenv()
+
+
+# Site clock time zone. Schedules ("lamp off at 22:00") are typed in Jordan time, but a cloud
+# host such as Render runs on UTC. Setting TZ here makes time.localtime() (and SQLite's
+# 'localtime') use Jordan time on any host. Override with SITE_TZ if needed.
+SITE_TZ = os.environ.get("SITE_TZ", "Asia/Amman")
+os.environ["TZ"] = SITE_TZ
+if hasattr(time, "tzset"):   # not on Windows; there the laptop's own clock zone is used
+    time.tzset()
 
 
 def _env_float(name: str, default: float) -> float:

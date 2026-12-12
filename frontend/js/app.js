@@ -14,7 +14,7 @@ const TYPES = [
 ];
 
 const ui = {
-  tab: 'home', wiz: null, confirmId: null,
+  tab: 'home', wiz: null, confirmId: null, emptyMin: '',
   goalText: 'أبقِ فاتورة هذا الشهر تحت 30 دينارًا دون إزعاج أحد في البيت',
   cmd: { text: '', res: null, busy: false, msg: '' }, listening: false,
   heater: { hint: '', res: null, busy: false, msg: '' },
@@ -566,6 +566,7 @@ const newHandlers = {
 document.addEventListener('input', ev => {
   const id = ev.target.id, v = ev.target.value;
   if (id === 'goal-text') ui.goalText = v;
+  if (id === 'empty-min') ui.emptyMin = v;
   if (id === 'cmd-text') ui.cmd.text = v;
   if (id === 'heater-hint') ui.heater.hint = v;
   if (id === 'bill-kwh') ui.bill.kwh = v;
@@ -583,6 +584,25 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target
 
 // ---------------- safety tab ----------------
 
+// "Tell me after the room is empty for N minutes": the user's choice, per site.
+const EMPTY_MINS = [0, 1, 5, 10, 15, 30];
+function emptyDelayCard() {
+  const e = st.empty_delay;
+  if (!e) return '';
+  const cur = e.is_default ? 0 : e.minutes;
+  const chip = n => `<button data-act="empty-delay" data-min="${n}" style="height:40px;padding:0 14px;border-radius:12px;border:1px solid ${cur === n ? '#0B0B0F' : '#E4E4EA'};background:${cur === n ? '#0B0B0F' : '#FFFFFF'};color:${cur === n ? '#FFFFFF' : '#0B0B0F'};font-size:14px;font-weight:700;cursor:pointer">${n ? n + ' د' : 'فورًا'}</button>`;
+  return `<div class="box" style="display:flex;flex-direction:column;gap:10px">
+      <span style="font-size:15px;font-weight:700">متى أنبّهك أن الغرفة فارغة؟</span>
+      <span style="font-size:13px;line-height:1.6;color:#4A4A55">يصلك التنبيه فقط بعد أن تبقى الغرفة بلا حركة هذه المدة. الآن: <b>${cur ? `بعد ${fmt(cur, cur % 1 ? 1 : 0)} دقيقة` : 'فورًا (للعرض)'}</b></span>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${EMPTY_MINS.map(chip).join('')}</div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input type="number" id="empty-min" min="0" max="120" inputmode="numeric" value="${esc(ui.emptyMin)}" placeholder="مدة أخرى" aria-label="مدة أخرى بالدقائق" style="width:110px;height:44px;border-radius:12px;border:1px solid #E4E4EA;padding:0 12px;font-size:15px">
+        <span style="font-size:13px;color:#4A4A55">دقيقة</span>
+        <button data-act="empty-delay-custom" class="btn-line" style="height:44px;padding:0 16px;border-radius:12px;font-size:14px">احفظ</button>
+      </div>
+    </div>`;
+}
+
 function safetyTab() {
   const c = st.comfort;
   const rules = [
@@ -593,6 +613,7 @@ function safetyTab() {
   ];
   return `
     <div style="display:flex;flex-direction:column;gap:10px">
+      ${emptyDelayCard()}
       <span class="sub">أجهزة لا نلمسها أبدًا</span>
       <div class="box" style="font-size:14px;line-height:1.7">الثلاجة وإنذار الحريق والأجهزة الطبية وإنارة الطوارئ: ممنوعة برمجيًا، حتى لو وافقت.</div>
       <span class="sub" style="padding-top:4px">قواعد البيت</span>
@@ -664,6 +685,12 @@ WW.onAction({
   reset: () => act(() => WW.post('/reset')),
   'estop-release': () => act(() => WW.post('/estop/release')),
   tariff: d => act(() => WW.post('/tariff', { type: d.type })),
+  'empty-delay': d => act(() => WW.post('/empty-delay', { minutes: Number(d.min) })),
+  'empty-delay-custom': () => {
+    const n = Number(ui.emptyMin);
+    if (ui.emptyMin === '' || !(n >= 0 && n <= 120)) { showError('اكتب مدة من 0 إلى 120 دقيقة.'); return; }
+    act(async () => { await WW.post('/empty-delay', { minutes: n }); ui.emptyMin = ''; });
+  },
   toggle: d => {
     const dev = st.devices.find(x => x.id === d.id);
     if (dev.sensitive && dev.is_on) { ui.confirmId = dev.id; renderAll(); return; }

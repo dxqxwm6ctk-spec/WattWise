@@ -79,16 +79,19 @@ def resolve_all(conn, site: str) -> None:
 
 # ---------------- the checks (called every second) ----------------
 
-def check(conn, site: str, now: float | None = None) -> None:
+def check(conn, site: str, now: float | None = None, rooms_only: bool = False) -> None:
+    """rooms_only=True: no live meter (the lab without its PZEM), so only the sensor-based warnings."""
     now = now or time.time()
-    meter = db.latest_meter(conn, site)
-    if not meter:
-        return
+    meter = None if rooms_only else db.latest_meter(conn, site)
     found: dict[str, dict] = {}   # key -> alert, everything that is true right now
-    from backend import pump   # late import: pump uses this module's levels
-    for rule in (_current, _high_power, _tier, _anomaly, _left_on, lambda c, s, m, f: pump.check(c, s, m)):
-        for a in rule(conn, site, meter, found):
-            found[a["key"]] = a
+    # The empty-room warning needs only the room sensors, so it works without a meter too.
+    for a in _empty_room(conn, site, meter, now):
+        found[a["key"]] = a
+    if meter:
+        from backend import pump   # late import: pump uses this module's levels
+        for rule in (_current, _high_power, _tier, _anomaly, _left_on, lambda c, s, m, f: pump.check(c, s, m)):
+            for a in rule(conn, site, meter, found):
+                found[a["key"]] = a
 
     for a in found.values():
         raise_alert(conn, site, a["key"], a["kind"], a["level"], a["title"], a["body"], a.get("device_id"), now)
@@ -243,7 +246,35 @@ def _left_on(conn, site, meter, found):
     return out
 
 
-OWN_KEYS = {"current", "high_power", "tier", "anomaly", "left_on", "pump_long"}
+def _empty_room(conn, site, meter, now):
+    """A device runs in a room that has been empty for the time the USER chose (e.g. 5 minutes).
+
+    When the agent is working on a goal with a live meter, it asks for approval itself, so this
+    warning is only for the other cases (no goal yet, or no meter like the lab without its PZEM).
+    The "أطفئه؟" button on it creates a normal approval request; nothing is switched here.
+    """
+    from backend import agent   # late import: agent imports this module
+    meter_live = bool(meter) and now - meter["ts"] <= config.STALE_READING_S
+    if meter_live and actions.active_goal(conn, site):
+        return []
+    delay = actions.empty_delay_s(conn, site)
+    out = []
+    for d in db.devices(conn, site):
+        if not d["is_on"] or policy.is_critical(d) or d["sensitive"] or d["kind"] in ("ev", "pump"):
+            continue
+        empty_s = agent.empty_for_seconds(conn, site, d["room"], now)
+        if empty_s is None or empty_s < delay:
+            continue
+        room = db.one(conn.execute("SELECT name FROM rooms WHERE site=? AND id=?", (site, d["room"])))
+        mins = max(1, round(empty_s / 60))
+        out.append({"key": f"empty_room:{d['id']}", "kind": "empty_room", "level": WARN,
+                    "title": f"غرفة فارغة وفيها جهاز يعمل: {d['name']}",
+                    "body": f"لا حركة في {room['name'] if room else d['room']} منذ {mins} دقيقة تقريبًا. هل نطفئه؟",
+                    "device_id": d["id"]})
+    return out
+
+
+OWN_KEYS = {"current", "high_power", "tier", "anomaly", "left_on", "pump_long", "empty_room"}
 
 
 # ---------------- for the UI ----------------

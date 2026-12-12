@@ -64,7 +64,7 @@ def detect_waste(conn, site: str, now: float) -> list[dict]:
         if d["kind"] == "pump":   # the roof is always empty; a running pump is handled by backend/pump.py
             continue
         empty_s = empty_for_seconds(conn, site, d["room"], now)
-        if empty_s is None or empty_s < config.WASTE_EMPTY_S:
+        if empty_s is None or empty_s < actions.empty_delay_s(conn, site):
             continue
         room = db.latest_room(conn, site, d["room"])
         found.append({"device": d, "room": room, "empty_s": empty_s,
@@ -106,6 +106,11 @@ def explain(waste: dict, price: float) -> tuple[str, str, dict]:
 
 # ---------------- the loop ----------------
 
+def _sensors_fresh(conn, site: str, now: float) -> bool:
+    row = conn.execute("SELECT MAX(ts) AS t FROM room_readings WHERE site=?", (site,)).fetchone()
+    return bool(row and row["t"]) and now - row["t"] <= config.STALE_READING_S
+
+
 def tick(conn, site: str, now: float | None = None) -> None:
     now = now or time.time()
     estop = actions.flag(conn, "estop", site)
@@ -132,6 +137,14 @@ def tick(conn, site: str, now: float | None = None) -> None:
             actions.set_phase(conn, site, "offline")
             alerts.raise_alert(conn, site, "offline", "offline", alerts.DANGER, "انقطعت القراءات",
                                "لم تصل أي قراءة من العدّاد. أعدنا الأجهزة إلى وضعها الطبيعي.", now=now)
+        # No meter (the lab without its PZEM): the agent takes no automatic action, but the
+        # timers and schedules the HUMAN set up still run on time. Each one still goes through
+        # the Policy Guard; if the ESP32 is offline it picks up the new relay state when it
+        # comes back.
+        schedules.run_due(conn, site)
+        # The "room empty for N minutes" warning needs only the room sensors (fresh ones).
+        if _sensors_fresh(conn, site, now):
+            alerts.check(conn, site, now, rooms_only=True)
         return
     if was_fault:
         db.set_state(conn, f"fault:{site}", False)

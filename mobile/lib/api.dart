@@ -116,8 +116,12 @@ class WattWiseApi {
       post('/schedules', {'device_id': deviceId, 'on_time': on, 'off_time': off, 'days': days, 'preview': true});
   Future<void> setScheduleEnabled(int id, bool enabled) => post('/schedules/$id/enabled', {'enabled': enabled});
   Future<void> deleteSchedule(int id) => delete('/schedules/$id');
-  Future<void> addTimer(String deviceId, int minutes, {bool runNow = false}) =>
-      post('/timers', {'device_id': deviceId, 'minutes': minutes, 'turn_on': false, 'run_now': runNow});
+  /// A one-off timer. turnOn = the state at the END. runNow = "for N minutes" (switch to the
+  /// opposite now, then back). The server runs it, so it fires even with the app closed.
+  Future<void> addTimer(String deviceId, int minutes, {bool runNow = false, bool turnOn = false}) =>
+      post('/timers', {'device_id': deviceId, 'minutes': minutes, 'turn_on': turnOn, 'run_now': runNow});
+  /// Tell me only after the room has been empty this many minutes (0 = right away, for the demo).
+  Future<void> setEmptyDelay(num minutes) => post('/empty-delay', {'minutes': minutes});
   Future<void> deleteTimer(int id) => delete('/timers/$id');
   Future<Map<String, dynamic>> suggestHeater(String hint) => post('/heater/suggest', {'hint': hint});
   Future<void> applyHeater(String deviceId, List<dynamic> items) => post('/heater/apply', {

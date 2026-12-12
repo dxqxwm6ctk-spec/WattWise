@@ -14,7 +14,7 @@ const scale = SITE_SCALE[WW.site] || SITE_SCALE.home;
 // [key, name, tag]. The lab is the real ESP32 + PZEM; the other two are simulated.
 const SITES = [['home', 'بيت العائلة', 'محاكاة'], ['building', 'مبنى مكاتب صغير', 'محاكاة'], ['lab', 'غرفة المختبر', 'حقيقي']];
 const ui = {
-  confirmId: null, goalText: 'أبقِ فاتورة هذا الشهر تحت 30 دينارًا دون إزعاج أحد في البيت',
+  confirmId: null, emptyMin: '', goalText: 'أبقِ فاتورة هذا الشهر تحت 30 دينارًا دون إزعاج أحد في البيت',
   cmd: { text: '', res: null, busy: false, msg: '' }, listening: false,
   heater: { hint: '', res: null, busy: false, msg: '' },
   pump: { init: false, days: [], part: 'morning', max: 30, res: null, busy: false, msg: '' },
@@ -138,6 +138,26 @@ function anomalyBox() {
 
 // ---------------- agent column: goal ----------------
 
+// "Tell me after the room is empty for N minutes": the user's choice, per site.
+const EMPTY_MINS = [0, 1, 5, 10, 15, 30];
+function emptyDelay() {
+  const e = st.empty_delay;
+  if (!e) return '';
+  const cur = e.is_default ? 0 : e.minutes;
+  const chips = EMPTY_MINS.map(n => `<button data-act="empty-delay" data-min="${n}" class="${cur === n ? 'sel' : ''}">${n ? n + ' د' : 'فورًا'}</button>`).join('');
+  return `<div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+    <div class="lbl"><span>متى أنبّهك أن الغرفة فارغة؟</span></div>
+    <p style="margin:0;font-size:13px;color:var(--sub);line-height:1.6">نرسل لك التنبيه فقط بعد أن تبقى الغرفة فارغة (لا حركة) هذه المدة.
+      الآن: <b>${cur ? `بعد ${fmt(cur, cur % 1 ? 1 : 0)} دقيقة` : 'فورًا (للعرض)'}</b></p>
+    <div class="seg" style="flex-wrap:wrap">${chips}</div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <input class="field" type="number" id="empty-min" min="0" max="120" inputmode="numeric" value="${esc(ui.emptyMin)}" placeholder="مدة أخرى" aria-label="مدة أخرى بالدقائق" style="width:110px;height:36px">
+      <span style="font-size:13px;color:var(--sub)">دقيقة</span>
+      <button class="btn btn-quiet" data-act="empty-delay-custom">احفظ</button>
+    </div>
+  </div>`;
+}
+
 function goal() {
   const b = st.bill, g = st.goal;
   const form = `<div class="goal-form">
@@ -149,7 +169,7 @@ function goal() {
       </div>
     </div>`;
   if (!g) return `<div class="lbl"><span>الهدف</span></div>
-    <p class="goal-text" style="font-size:15px;font-weight:500;color:var(--sub)">اكتب للوكيل ما تريد تحقيقه، وهو يقسّمه إلى خطوات.</p>${form}`;
+    <p class="goal-text" style="font-size:15px;font-weight:500;color:var(--sub)">اكتب للوكيل ما تريد تحقيقه، وهو يقسّمه إلى خطوات.</p>${form}${emptyDelay()}`;
   const goalJd = g.bill_target_jd;
   const over = goalJd && b.bill_projected > goalJd;
   return `<div class="lbl"><span>الهدف</span>${ui.editGoal ? '' : '<button class="btn-link" data-act="goal-edit">غيّر الهدف</button>'}</div>
@@ -160,7 +180,7 @@ function goal() {
       ${goalJd ? `<span>الحد <b class="n">${fmt(goalJd, 2)}</b></span>` : ''}
       <span>دينار</span>
     </div>
-    ${ui.editGoal ? form : ''}`;
+    ${ui.editGoal ? form : ''}${emptyDelay()}`;
 }
 
 // ---------------- agent column: plan ----------------
@@ -912,6 +932,12 @@ WW.onAction({
   'confirm-off': d => { ui.confirmId = null; return act(() => WW.post(`/devices/${d.id}/toggle`, { on: false, confirmed: true })); },
   'confirm-cancel': () => { ui.confirmId = null; renderAll(); },
   tariff: d => act(() => WW.post('/tariff', { type: d.type })),
+  'empty-delay': d => act(() => WW.post('/empty-delay', { minutes: Number(d.min) })),
+  'empty-delay-custom': () => {
+    const n = Number(ui.emptyMin);
+    if (ui.emptyMin === '' || !(n >= 0 && n <= 120)) { toast('اكتب مدة من 0 إلى 120 دقيقة.'); return; }
+    act(async () => { await WW.post('/empty-delay', { minutes: n }); ui.emptyMin = ''; });
+  },
   'alert-act': d => act(async () => { await WW.post(`/alerts/${d.id}/act`); toast('أُرسل طلب الموافقة.'); }),
   'alert-dismiss': d => act(() => WW.post(`/alerts/${d.id}/dismiss`)),
   'alert-perm': () => Notification.requestPermission().then(renderAll),
@@ -944,6 +970,7 @@ document.addEventListener('change', ev => {
 document.addEventListener('input', ev => {
   const id = ev.target.id, v = ev.target.value;
   if (id === 'goal-text') ui.goalText = v;
+  if (id === 'empty-min') ui.emptyMin = v;
   if (id === 'cmd-text') ui.cmd.text = v;
   if (id === 'teach-text') ui.teach.text = v;
   if (id === 'heater-hint') ui.heater.hint = v;

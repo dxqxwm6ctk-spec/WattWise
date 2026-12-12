@@ -39,6 +39,35 @@ def flag(conn, name: str, site: str) -> bool:
     return bool(db.get_state(conn, f"{name}:{site}", False))
 
 
+# ---------- "room empty for how long before you tell me?" (set by the user) ----------
+
+EMPTY_DELAY_MAX_MIN = 120
+
+
+def empty_delay_s(conn, site: str) -> float:
+    """How long a room must stay empty (PIR: no motion) before the agent tells the human.
+
+    The user picks it (for example 5 or 10 minutes). Not set = config.WASTE_EMPTY_S
+    (a few seconds, so the live demo reacts quickly).
+    """
+    v = db.get_state(conn, f"empty_delay_s:{site}", None)
+    return float(v) if v else float(config.WASTE_EMPTY_S)
+
+
+def set_empty_delay(conn, site: str, minutes: float) -> dict:
+    require_site(site)
+    try:
+        minutes = float(minutes)
+    except (TypeError, ValueError):
+        raise ActionError("المدة غير مفهومة.")
+    if minutes < 0 or minutes > EMPTY_DELAY_MAX_MIN:
+        raise ActionError(f"اختر مدة من 0 إلى {EMPTY_DELAY_MAX_MIN} دقيقة.")
+    db.set_state(conn, f"empty_delay_s:{site}", round(minutes * 60) or None)
+    text = "فورًا (للعرض)" if not minutes else f"بعد {minutes:g} دقيقة من فراغ الغرفة"
+    db.audit(conn, site, "T0", "human", "empty_delay", f"إعداد التنبيه: نخبرك {text}.")
+    return {"ok": True, "minutes": minutes}
+
+
 def set_phase(conn, site: str, phase: str) -> None:
     db.set_state(conn, f"phase:{site}", phase)
 
