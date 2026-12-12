@@ -71,7 +71,7 @@ class _RootPageState extends State<RootPage> {
   // Another address can be baked in at build time:
   //   flutter build ios --dart-define=WATTWISE_SERVER=https://example.onrender.com
   static const _cloudServer = String.fromEnvironment('WATTWISE_SERVER',
-      defaultValue: 'https://wattwise-vysn.onrender.com');
+      defaultValue: 'https://wattwise-79dq.onrender.com');
 
   WattWiseApi? api;
   Map<String, dynamic>? st;

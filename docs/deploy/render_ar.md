@@ -3,8 +3,8 @@
 > مهم: العرض قدام الحكام **ما بحتاج إنترنت ولا Render**. العرض الأساسي بضل على اللابتوب:
 > `python scripts/run_demo.py`. النسخة الأونلاين بس عشان تفرجي حدا المشروع من أي مكان.
 
-- الرابط المباشر (السيرفر + اللوحة): https://wattwise-vysn.onrender.com/index.html
-- صفحة الموبايل: https://wattwise-vysn.onrender.com/app.html
+- الرابط المباشر (السيرفر + اللوحة): https://wattwise-79dq.onrender.com/index.html
+- صفحة الموبايل: https://wattwise-79dq.onrender.com/app.html
 - النسخة على Netlify كمان بتحكي مع هذا السيرفر: https://wattwise-jo.netlify.app
 
 ## شو اللي بصير على Render؟
@@ -71,12 +71,12 @@
    ثم **Save Changes** (بيعيد التشغيل لحاله). لا تحط المفاتيح بالكود ولا على GitHub.
 2. **الـESP32:** بملف `firmware/wattwise/config.h`:
    ```c
-   #define SERVER_URL "https://wattwise-vysn.onrender.com"
+   #define SERVER_URL "https://wattwise-79dq.onrender.com"
    #define DEVICE_KEY "نفس WATTWISE_DEVICE_KEY"
    ```
    وارفع `wattwise.ino` من جديد. الـESP32 لازم يكون على واي فاي **فيه إنترنت**.
 3. **اللوحة:** افتح مرة وحدة من كل جهاز (لابتوب أو موبايل):
-   `https://wattwise-vysn.onrender.com/index.html?site=lab&key=<WATTWISE_CONTROL_KEY>`
+   `https://wattwise-79dq.onrender.com/index.html?site=lab&key=<WATTWISE_CONTROL_KEY>`
    الصفحة بتحفظ المفتاح وبتشيله من شريط العنوان. بعدها بتفتح عادي بدون `key`.
 
 ### انتبه

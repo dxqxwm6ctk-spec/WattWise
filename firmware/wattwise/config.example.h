@@ -10,7 +10,7 @@
 // Where the backend runs. Pick ONE:
 //   local demo (laptop on the same Wi-Fi, works with no internet): "http://<laptop IP>:8000"
 //     find the IP with "ipconfig" (Windows)
-//   online copy on Render (needs internet):                        "https://wattwise-vysn.onrender.com"
+//   online copy on Render (needs internet):                        "https://wattwise-79dq.onrender.com"
 #define SERVER_URL "http://192.168.1.10:8000"
 
 // Online copy only: the same value as WATTWISE_DEVICE_KEY in the Render settings. Leave "" for local.
