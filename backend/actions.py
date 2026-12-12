@@ -76,7 +76,14 @@ def ingest(conn, payload: dict) -> None:
     site = payload["site"]
     require_site(site)
     now = time.time()
-    meter = payload["meter"]
+    meter = payload.get("meter")
+    if meter is None:
+        # Sensors only, no meter (e.g. the PZEM is out for repair). Store the room sensors and obey
+        # the e-stop. With no meter reading the agent stays idle: no automatic action.
+        _store_rooms(conn, site, payload.get("rooms", []), now)
+        if payload.get("estop_pressed") and not flag(conn, "estop", site):
+            emergency_stop(conn, site, by="device")
+        return
     meter_ts = float(payload.get("meter_ts") or now)
 
     prev = db.latest_meter(conn, site)
@@ -111,14 +118,7 @@ def ingest(conn, payload: dict) -> None:
          meter.get("energy_kwh"), meter.get("voltage_v"), meter.get("current_a"), meter.get("freq_hz"),
          meter.get("pf")),
     )
-    for r in payload.get("rooms", []):
-        conn.execute(
-            "INSERT INTO room_readings (site, room_id, ts, temp_c, humidity, light, occupied, window_open) "
-            "VALUES (?,?,?,?,?,?,?,?)",
-            (site, r["room_id"], now, r.get("temp_c"), r.get("humidity"), r.get("light"),
-             None if r.get("occupied") is None else int(r["occupied"]),
-             None if r.get("window_open") is None else int(r["window_open"])),
-        )
+    _store_rooms(conn, site, payload.get("rooms", []), now)
 
     from backend import ev   # local import: ev.py uses this module too
     ev.store_reading(conn, site, payload.get("ev"), meter_ts)
@@ -133,6 +133,17 @@ def ingest(conn, payload: dict) -> None:
     # The physical emergency-stop button on the ESP32.
     if payload.get("estop_pressed") and not flag(conn, "estop", site):
         emergency_stop(conn, site, by="device")
+
+
+def _store_rooms(conn, site: str, rooms: list, now: float) -> None:
+    for r in rooms:
+        conn.execute(
+            "INSERT INTO room_readings (site, room_id, ts, temp_c, humidity, light, occupied, window_open) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (site, r["room_id"], now, r.get("temp_c"), r.get("humidity"), r.get("light"),
+             None if r.get("occupied") is None else int(r["occupied"]),
+             None if r.get("window_open") is None else int(r["window_open"])),
+        )
 
 
 def commands_for(conn, site: str) -> dict:
