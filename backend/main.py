@@ -72,7 +72,7 @@ async def control_key_guard(request: Request, call_next):
         protected = (path == "/api/internet/simulate"
                      or (len(parts) >= 3 and parts[:2] == ["api", "sites"] and _is_real_device_site(parts[2])))
         if protected and not _key_ok(request.headers.get("x-control-key"), config.CONTROL_KEY):
-            return JSONResponse({"detail": "هذا الموقع جهاز حقيقي: يلزم مفتاح التحكم. افتح الرابط الذي فيه ?key=..."},
+            return JSONResponse({"detail": "هذا جهاز حقيقي ويلزم مفتاح التحكم: في التطبيق من تبويب «الأمان»، وفي المتصفح بالرابط الذي فيه ?key=..."},
                                 status_code=401)
     return await call_next(request)
 

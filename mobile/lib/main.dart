@@ -59,6 +59,9 @@ class _RootPageState extends State<RootPage> {
   // for the online copy, the key that lets this phone switch the real lab devices.
   static const _siteKey = 'site';
   static const _controlKey = 'control_key';
+  // The site shown on first start, until the user picks another one in the "الأمان" tab.
+  // Set at build time: flutter build apk --dart-define=WATTWISE_SITE=lab
+  static const _defaultSite = String.fromEnvironment('WATTWISE_SITE', defaultValue: 'home');
   // What the "where is the server?" dialog can return besides a typed address.
   static const _choiceSearch = '#search';
   static const _choiceScan = '#scan';
@@ -151,7 +154,7 @@ class _RootPageState extends State<RootPage> {
   Future<void> _connect(String url) async {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
-    final saved = prefs.getString(_siteKey) ?? 'home';
+    final saved = prefs.getString(_siteKey) ?? _defaultSite;
     final site = kIsWeb ? (Uri.base.queryParameters['site'] ?? saved) : saved;
     setState(() {
       api = WattWiseApi(

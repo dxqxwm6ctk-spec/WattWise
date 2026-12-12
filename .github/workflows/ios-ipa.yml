@@ -12,6 +12,10 @@ on:
         description: "Server address baked into the app (leave as is for Render)"
         required: false
         default: "https://wattwise-vysn.onrender.com"
+      site:
+        description: "Site the app opens first: lab (real ESP32 room) or home (simulated house)"
+        required: false
+        default: "lab"
 
 env:
   DEFAULT_SERVER: "https://wattwise-vysn.onrender.com"
@@ -46,7 +50,7 @@ jobs:
           if [ -z "$SERVER" ]; then SERVER="$DEFAULT_SERVER"; fi
           echo "Server baked into the app: $SERVER"
           # 1) Flutter writes the Xcode settings (with the server address baked in).
-          flutter build ios --release --no-codesign --config-only --dart-define=WATTWISE_SERVER="$SERVER"
+          flutter build ios --release --no-codesign --config-only --dart-define=WATTWISE_SERVER="$SERVER" --dart-define=WATTWISE_SITE="${{ github.event.inputs.site || 'lab' }}"
           # 2) Xcode builds the app (and compiles the Dart code) with signing switched off for every
           #    target. Errors are printed in the last lines below.
           cd ios
