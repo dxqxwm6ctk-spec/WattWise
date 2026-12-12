@@ -398,7 +398,8 @@ def ask_about_unknown(conn, site: str, u: dict) -> None:
     where = f"في {nilm.room_name(conn, site, u['room'])}" if u["room"] else "(على العدّاد الرئيسي، والغرفة غير معروفة)"
     busy = (_ctx(conn, site) or {}).get("type", "").startswith("teach")
     text = (f"⚠️ جهاز مجهول يستهلك ≈ {u['watts']} واط {where}{_pf_txt(u['pf'])}، وليست له بصمة محفوظة. "
-            f"غالبًا: {u['guess'][0]['label']}.")
+            f"غالبًا: {u['guess'][0]['label']}."
+            + (f" (رأي الذكاء الاصطناعي: {u['ai_reason']})" if u.get("ai_reason") else ""))
     if busy:
         say_ai(conn, site, text + " (سنعود إليه بعد انتهاء التعلّم.)")
         return
