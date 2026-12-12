@@ -517,7 +517,7 @@ function listen() {
   recog = new SR();
   recog.lang = 'ar-JO'; recog.interimResults = false; recog.maxAlternatives = 1;
   recog.onresult = e => { ui.cmd.text = e.results[0][0].transcript; parseCommand(); };
-  recog.onerror = () => showError('الميكروفون غير متاح هنا. اكتب الأمر بدلًا من ذلك.');
+  recog.onerror = e => showError(WW.micError(e));
   recog.onend = () => { recog = null; ui.listening = false; renderAll(); };
   ui.listening = true; renderAll();
   try { recog.start(); } catch (e) { recog = null; ui.listening = false; }
