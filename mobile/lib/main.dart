@@ -116,6 +116,12 @@ class _RootPageState extends State<RootPage> {
     // Use the saved address if the server answers there (for example the laptop during the
     // offline demo). Otherwise use the online server. Only if that fails too (no internet),
     // look for the laptop on the Wi-Fi.
+    // A saved address of an OLD online server (an earlier Render service) is replaced by the one this
+    // build was made for, otherwise an updated app would keep talking to the old server.
+    if (url != null && url != _cloudServer && url.contains('.onrender.com')) {
+      url = _cloudServer;
+      await _save(url);
+    }
     if (url != null && (kIsWeb || await isWattWise(url))) {
       _connect(url);
       return;
