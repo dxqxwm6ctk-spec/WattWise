@@ -1,0 +1,255 @@
+{
+ "site": "lab",
+ "site_name": "غرفة المختبر",
+ "source": "device",
+ "labels": {
+  "mode": "وضع المختبر",
+  "goal": "هدف المختبر",
+  "map": "غرفة المختبر",
+  "meter": "عدّاد المختبر",
+  "max_w": 200
+ },
+ "demo_label": null,
+ "clock": "22:00",
+ "online": false,
+ "sensors_online": true,
+ "meter": {
+  "power_w": null,
+  "voltage_v": null,
+  "current_a": null,
+  "freq_hz": null,
+  "energy_kwh": null,
+  "pf": null
+ },
+ "history": [],
+ "rooms": [
+  {
+   "id": "lab",
+   "name": "غرفة المختبر",
+   "power_w": 85,
+   "occupied": true,
+   "temp_c": 23.8,
+   "light": 900.0,
+   "window_open": false,
+   "waste": false
+  }
+ ],
+ "devices": [
+  {
+   "id": "lamp",
+   "name": "اللمبة",
+   "room": "lab",
+   "room_name": "غرفة المختبر",
+   "kind": "light",
+   "tier": "T1",
+   "sensitive": false,
+   "allow": true,
+   "is_on": true,
+   "setpoint": null,
+   "est_w": 40,
+   "signature_w": 40,
+   "signature_measured": false,
+   "signature_pf": null,
+   "load_type": "نوع الحمل غير معروف (يلزم قياس PF)",
+   "added": false,
+   "agent_off": 0,
+   "plug": null
+  },
+  {
+   "id": "fan",
+   "name": "المروحة (بدل المكيّف)",
+   "room": "lab",
+   "room_name": "غرفة المختبر",
+   "kind": "fan",
+   "tier": "T1",
+   "sensitive": false,
+   "allow": true,
+   "is_on": true,
+   "setpoint": null,
+   "est_w": 45,
+   "signature_w": 45,
+   "signature_measured": false,
+   "signature_pf": null,
+   "load_type": "نوع الحمل غير معروف (يلزم قياس PF)",
+   "added": false,
+   "agent_off": 0,
+   "plug": null
+  }
+ ],
+ "agent": {
+  "phase": "normal",
+  "estop": false,
+  "safe_mode": false,
+  "fault": false,
+  "brain": {
+   "spent_usd": 0.0,
+   "budget_usd": 5.0,
+   "mode": "rules",
+   "reason_ar": "دون نموذج ذكاء اصطناعي (لا يوجد مفتاح). نعمل بالقواعد."
+  }
+ },
+ "plan": null,
+ "anomaly": {
+  "open": false,
+  "samples": 0,
+  "ready": false
+ },
+ "alerts": {
+  "items": [],
+  "last_id": 0,
+  "open": 0
+ },
+ "pumps": [],
+ "forecast": null,
+ "mv": {
+  "interval_min": 15,
+  "baseline_intervals": 0,
+  "reporting_intervals": 0,
+  "baseline_end": null,
+  "status": "not_enough_baseline",
+  "message_ar": "لا توجد بيانات كافية لخط الأساس بعد (0 من 12 فترة، مدة كل منها 15 دقيقة)، لذا لا نعرض رقم توفير."
+ },
+ "weather": {
+  "available": false,
+  "reason": "not_yet"
+ },
+ "goal": null,
+ "steps": [
+  "قراءة العدّاد والحسّاسات والطقس",
+  "تعلّم بصمة كل جهاز",
+  "كشف الهدر بكل غرفة",
+  "التخطيط واقتراح إجراء",
+  "انتظار موافقة صاحب البيت",
+  "التنفيذ عبر المقبس الذكي",
+  "التحقق بالعدّاد وتحديث الفاتورة"
+ ],
+ "pending": null,
+ "last_approval": null,
+ "bill": {
+  "type": "sub",
+  "types": [
+   {
+    "key": "sub",
+    "label": "مدعوم"
+   },
+   {
+    "key": "unsub",
+    "label": "غير مدعوم"
+   }
+  ],
+  "who": "للمشتركين الأردنيين المسجّلين بالدعم، عدّاد واحد مدعوم لكل مشترك.",
+  "kwh_now": 0.0,
+  "bill_now": 0.0,
+  "projected_kwh": 0.0,
+  "bill_projected": 0.0,
+  "price_jod_per_kwh": 0.05,
+  "segments": [
+   {
+    "from_kwh": 0.0,
+    "to_kwh": 300.0,
+    "width_pct": 42.9,
+    "fils": 50,
+    "active": true
+   },
+   {
+    "from_kwh": 300.0,
+    "to_kwh": 600.0,
+    "width_pct": 42.9,
+    "fils": 100,
+    "active": false
+   },
+   {
+    "from_kwh": 600.0,
+    "to_kwh": null,
+    "width_pct": 14.3,
+    "fils": 200,
+    "active": false
+   }
+  ],
+  "message": "أنت في شريحة 50 فلس، وكل ك.و.س توفّره يوفّر لك 50 فلس.",
+  "now_pos": 0.0,
+  "proj_pos": 0.0,
+  "source": "EMRC household tariff 2025 (as cited in the design). NOT YET VERIFIED against a real bill."
+ },
+ "savings": {
+  "kwh": 0.0,
+  "jod": 0.0,
+  "co2_kg": 0.0,
+  "today_kwh": 0.0,
+  "today_jod": 0.0,
+  "today_co2_kg": 0.0,
+  "rate_w": 0,
+  "rate_jod_per_hour": 0.0,
+  "price_jod_per_kwh": 0.05,
+  "co2_kg_per_kwh": 0.516,
+  "co2_source": "IFI Dataset of Default Grid Factors v2.0 (Jul 2019), published by UNFCCC: Jordan combined margin, firm energy / energy efficiency = 516 gCO2/kWh. https://unfccc.int/sites/default/files/resource/Harmonized_Grid_Emission_factor_data_set.pdf",
+  "price_source": "EMRC household tariff 2025 (as cited in the design). NOT YET VERIFIED against a real bill.",
+  "projection": null
+ },
+ "internet": {
+  "online": true,
+  "checked": false,
+  "forced": false,
+  "since_s": 1,
+  "needs_internet": [
+   "الطقس (Open-Meteo)",
+   "نموذج الذكاء الاصطناعي (اختياري)"
+  ],
+  "works_offline": [
+   "العدّاد والحسّاسات",
+   "كشف الهدر",
+   "صفحة الموافقة على التلفون",
+   "الريليه (الإطفاء الحقيقي)",
+   "التحقق بالعدّاد",
+   "حساب التوفير"
+  ]
+ },
+ "breakdown": [],
+ "log": [],
+ "learn": null,
+ "comfort": {
+  "min_c": 22.0,
+  "max_c": 27.0
+ },
+ "automation": {
+  "site": "lab",
+  "schedules": [],
+  "timers": [],
+  "devices": [
+   {
+    "id": "lamp",
+    "name": "اللمبة",
+    "kind": "light",
+    "room": "lab",
+    "room_name": "غرفة المختبر",
+    "is_on": true,
+    "watts": 40
+   },
+   {
+    "id": "fan",
+    "name": "المروحة (بدل المكيّف)",
+    "kind": "fan",
+    "room": "lab",
+    "room_name": "غرفة المختبر",
+    "is_on": true,
+    "watts": 45
+   }
+  ],
+  "locked": [],
+  "rooms": [
+   {
+    "id": "lab",
+    "name": "غرفة المختبر"
+   }
+  ]
+ },
+ "ev": null,
+ "teach": {
+  "session": null,
+  "waiting_for": null,
+  "meter_room": null,
+  "messages": [],
+  "fingerprints": [],
+  "unknown": []
+ }
+}
