@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from backend import (actions, agent, alerts, assistant, bill_reader, config, connectivity, db, discovery, plugs, pump, report,
                      schedules, smartplugs, state, teach)
+from backend import swap
 from backend.plugs import scan as plug_scan
 
 
@@ -392,6 +393,23 @@ def delete_learn(site: str):
 @app.post("/api/sites/{site}/devices")
 def post_device(site: str, body: NewDevice):
     return _run(actions.add_device, site, body.room, body.name, body.kind, body.allow, body.access, body.max_min, body.label_w)
+
+
+class SwapAnswer(BaseModel):
+    name: str = Field(default="", max_length=60)
+    kind: str | None = None
+
+
+@app.post("/api/sites/{site}/swap/{swap_id}/accept")
+def post_swap_accept(site: str, swap_id: int, body: SwapAnswer):
+    """Yes: a different device is on this relay socket now. Move the relay to it."""
+    return _run(swap.accept, site, swap_id, body.name, body.kind)
+
+
+@app.post("/api/sites/{site}/swap/{swap_id}/dismiss")
+def post_swap_dismiss(site: str, swap_id: int):
+    """No: it is still the same device (its fingerprint is updated)."""
+    return _run(swap.dismiss, site, swap_id)
 
 
 # ---------- WiFi smart plugs (Shelly, TP-Link Tapo/Kasa, Tuya, Sonoff/Tasmota, simulated) ----------

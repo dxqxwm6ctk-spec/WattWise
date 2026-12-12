@@ -6,6 +6,7 @@ import time
 
 from backend import (actions, alerts, anomaly, billing, config, connectivity, db, ev, forecast, impact, llm,
                      mv, nilm, pump, schedules, smartplugs, teach, weather)
+from backend import swap
 
 CATEGORY = {"ac": "المكيّفات", "fan": "المكيّفات", "fridge": "الثلاجة", "heater": "سخّان الماء", "pump": "مضخة الماء", "ev": "شحن السيارة",
             "light": "الإنارة"}
@@ -185,6 +186,8 @@ def build(conn, site: str) -> dict:
         "breakdown": breakdown,
         "log": log,
         "learn": db.get_state(conn, f"learn:{site}"),
+        # A relay socket now feeds a different device than before (backend/swap.py): ask the owner.
+        "swap": swap.current(conn, site),
         # NILM: "identifying the fingerprint..." while the meter changes, then the result.
         "identify": nilm.identify_state(conn, site, now),
         "comfort": {"min_c": config.COMFORT_MIN_TEMP_C, "max_c": config.COMFORT_MAX_TEMP_C},

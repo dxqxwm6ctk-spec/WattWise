@@ -209,6 +209,7 @@ function homeTab() {
         </div>
       </div>
       ${st.pending ? '' : statusCard()}
+      ${WW.swapCard(st)}
       ${WW.identify(st)}
       ${alertCards()}
       ${anomalyCard()}
@@ -715,6 +716,7 @@ document.addEventListener('input', ev => {
   if (ev.target.id === 'wiz-name' && ui.wiz) ui.wiz.name = ev.target.value;
   if (ev.target.id === 'wiz-w' && ui.wiz) ui.wiz.labelW = ev.target.value;
 });
+WW.onAction(WW.swapActions(async msg => { await refresh(); showError(msg); }));
 window.addEventListener('message', ev => {
   if (ev.origin === location.origin && ev.data && ev.data.type === 'open-wizard') openWizard();
 });

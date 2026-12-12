@@ -152,7 +152,7 @@ def commands_for(conn, site: str) -> dict:
     from backend import pump, smartplugs   # late import: they import this module
     devs = db.devices(conn, site)
     return {
-        "relays": {d["id"]: bool(d["is_on"]) for d in devs},
+        "relays": _relays(site, devs),
         "setpoints": {d["id"]: d["setpoint"] for d in devs if d["setpoint"] is not None},
         "approval_pending": pending_approval(conn, site) is not None,  # buzzer + yellow LED
         "alert_buzz": pump.buzz(conn, site),   # "forgot the pump?" warning nobody answered yet
@@ -166,6 +166,23 @@ def commands_for(conn, site: str) -> dict:
         # Teach mode: the PZEM is on this room's breaker (simulator sends that circuit too).
         "room_meter": _room_meter(conn, site),
     }
+
+
+def _relays(site: str, devs: list[dict]) -> dict:
+    """Relay states by the id the firmware knows ("lamp", "fan").
+
+    A relay channel follows the device that is plugged into it now: if the charger
+    took the fan's socket (backend/swap.py), "fan" carries the charger's state, so
+    the ESP32 needs no new firmware. A wired-in device moved off its relay is left out.
+    """
+    by_channel = {d["relay_channel"]: d["id"] for d in config.load_sites()[site]["devices"] if d.get("relay_channel")}
+    out = {}
+    for d in devs:
+        if d["relay_channel"] is not None:
+            out[by_channel.get(d["relay_channel"], d["id"])] = bool(d["is_on"])
+        elif d["id"] not in by_channel.values():
+            out[d["id"]] = bool(d["is_on"])
+    return out
 
 
 def _room_meter(conn, site: str) -> dict | None:
@@ -422,6 +439,12 @@ def reset_demo(conn, site: str) -> None:
     db.set_state(conn, f"teach:{site}", None)
     db.set_state(conn, f"chat_ctx:{site}", None)
     db.set_state(conn, f"meter_room:{site}", None)
+    db.set_state(conn, f"swap:{site}", None)
+    # Sockets back as wired in config/sites.json (a device that took a relay over gives it back).
+    conn.execute("UPDATE devices SET relay_channel=NULL WHERE site=? AND added=1", (site,))
+    for d in config.load_sites()[site]["devices"]:
+        if d.get("relay_channel"):
+            db.set_device(conn, site, d["id"], relay_channel=d["relay_channel"], normal_on=int(d.get("on", True)))
     _close_pending(conn, site, CANCELLED)
     restore_normal(conn, site)
     for d in config.load_sites()[site]["devices"]:

@@ -288,6 +288,8 @@ def observe(conn, site: str, payload: dict, now: float | None = None) -> None:
 
     teach.check(conn, site, now)
     collect_ai(conn, site, now)
+    from backend import swap
+    swap.collect(conn, site, now)
     _recognised_waste(conn, site, now)
 
 
@@ -303,6 +305,9 @@ def _handle(conn, site: str, ev: dict, changes: list[dict], now: float) -> None:
     if any(c["room"] == room for c in changes) if on_circuit else changes:
         recent = [c for c in changes if not on_circuit or c["room"] == room]
         d = db.device(conn, site, recent[-1]["device_id"])
+        from backend import swap   # swap imports nilm
+        if d and swap.check(conn, site, d, ev, now):
+            return                        # the meter says it is NOT that device: someone changed the socket
         name = d["name"] if d else "جهاز معروف"
         _result(site, ev, "known", f"{name} ({'اشتغل' if ev['dp'] > 0 else 'انطفأ'})",
                 "جهاز معروف تحكّمت به الريليه أو المستخدم للتو.", name)

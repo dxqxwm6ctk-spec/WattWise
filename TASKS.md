@@ -97,6 +97,9 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [x] Blink LED, then PIR, DHT11, LDR, buttons, buzzer, LCD (verified on the bench)
 - [x] Relay test (active-LOW); with mains by the electrician, socket 1 switched a lamp
 - [ ] PZEM-004T: first unit burned (mains on the CT screws), second gives no UART answer and is being replaced
+- [x] Add a device to the lab live (e.g. a phone charger): watts from its label while the PZEM is out (marked as an estimate, no relay: watch only); drawn with its power line in the 3D and plan views; web + phone page + Flutter (`flutter analyze` clean, checked in a web build)
+- [x] Relay socket check (`backend/swap.py`): when a relay switches and the step does not match its device (charger in the fan's socket), ask "new device?" with the fingerprint guess (rules or AI) and move the relay to it; verified with the simulator playing the lab (`--site lab --socket fan=charger`), 6 tests
+- [ ] Socket check on the real lab: needs the PZEM reading
 - [ ] Final firmware: POST readings, poll commands (written in `firmware/wattwise`, plus test sketches 01-09 and `docs/wiring.md`; compiled by CI only, not yet on a board)
 
 ## Phase C: mains (electrician only)

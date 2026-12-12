@@ -298,6 +298,7 @@ function renderRoom() {
   const conf = ui.confirm && st.devices.find(d => d.id === ui.confirm);
   WW.render($('p-room'), `
     <div class="head"><div class="label">الغرفة</div><div class="room-name">${esc(room.name)}</div></div>
+    ${WW.swapCard(st)}
     <div class="conds">
       <div><span>الحركة (PIR)</span><b>${room.occupied == null ? '—' : room.occupied ? 'مشغولة' : 'فارغة'}</b></div>
       <div><span>الحرارة</span><b class="mono" dir="ltr">${room.temp_c == null ? '—' : fmt(room.temp_c, 1) + '°C'}</b></div>
@@ -598,6 +599,7 @@ WW.onAction({
   },
   'tour-do': () => { const a = TOUR[ui.tour].action && TOUR[ui.tour].action(); if (a) return act(a.run, 'تم ✓'); },
 });
+WW.onAction(WW.swapActions(async msg => { await refresh(); toast(msg); }));
 document.addEventListener('input', ev => {
   if (!ui.add) return;
   if (ev.target.id === 'add-name') ui.add.name = ev.target.value;
