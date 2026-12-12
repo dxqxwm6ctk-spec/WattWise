@@ -37,11 +37,8 @@ button, input { font-family: inherit; }
 .idf.busy { background: #EEEDFE; border-color: #A9A4F7; color: #4C45C7; }
 .idf.busy .idf-ico { background: #FFFFFF; }
 .idf.busy .idf-bar { background: #7A73EA; }
-.idf.ok { background: #E7F8EE; border-color: #4ADE80; color: #15803D; }
-.idf.ok .idf-ico { background: #15803D; color: #FFFFFF; }
-.idf.unk { background: #FFF3DB; border-color: #E8B65C; color: #7A4A00; }
-.idf.unk .idf-ico { background: #E8B65C; color: #5E3A00; }
-.idf.meh { background: #FFFFFF; border-color: #E6E6EC; color: #64646E; }
-.idf.meh .idf-ico { background: #EFEFF3; }
 .idf-t span { color: #43434B; }
-.idf-by { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: rgba(127,127,140,.18); margin-inline-start: 6px; }
+.idf-by { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; margin-inline-start: 6px; }
+.idf.ok, .idf.unk, .idf.meh { background: #FFFFFF; border-color: #A9A4F7; color: #0B0B0F; }
+.idf.ok .idf-ico, .idf.unk .idf-ico, .idf.meh .idf-ico { background: #EEEDFE; color: #4C45C7; }
+.idf-by { background: #EEEDFE !important; color: #4C45C7; }

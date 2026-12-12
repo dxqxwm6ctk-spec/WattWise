@@ -450,11 +450,8 @@ details.more[open] > summary { margin-bottom: 16px; }
 .idf.busy { background: var(--acc-bg); border-color: var(--acc); color: var(--acc-ink); }
 .idf.busy .idf-ico { background: var(--white); }
 .idf.busy .idf-bar { background: var(--acc-deep); }
-.idf.ok { background: var(--good-bg); border-color: var(--good-bright); color: var(--good); }
-.idf.ok .idf-ico { background: var(--good); color: var(--white); }
-.idf.unk { background: var(--need-bg); border-color: var(--need-line); color: var(--need); }
-.idf.unk .idf-ico { background: var(--need-line); color: var(--need-text); }
-.idf.meh { background: var(--soft); border-color: var(--line); color: var(--sub); }
-.idf.meh .idf-ico { background: var(--neutral); }
 .idf-t span { color: var(--body); }
-.idf-by { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: rgba(127,127,140,.18); margin-inline-start: 6px; }
+.idf-by { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; margin-inline-start: 6px; }
+.idf.ok, .idf.unk, .idf.meh { background: var(--white); border-color: var(--acc); color: var(--ink); }
+.idf.ok .idf-ico, .idf.unk .idf-ico, .idf.meh .idf-ico { background: var(--acc-bg); color: var(--acc-ink); }
+.idf-by { background: var(--acc-bg) !important; color: var(--acc-ink); }

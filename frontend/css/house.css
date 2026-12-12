@@ -284,11 +284,8 @@ body.touring .pin.spot .rl, body.touring .pin.spot .meter-in, body.touring .pin.
 .idf.busy { background: #1B1A2E; border-color: var(--lime); color: var(--lime); }
 .idf.busy .idf-ico { background: #26223F; }
 .idf.busy .idf-bar { background: var(--lime); }
-.idf.ok { background: #12201A; border-color: #2E6B47; color: var(--good); }
-.idf.ok .idf-ico { background: var(--good); color: var(--bg); }
-.idf.unk { background: #241C10; border-color: #6A4A1C; color: var(--amber); }
-.idf.unk .idf-ico { background: var(--amber); color: var(--bg); }
-.idf.meh { background: var(--card2); border-color: var(--line); color: var(--muted); }
-.idf.meh .idf-ico { background: var(--line); }
 .idf-t span { color: var(--soft); }
-.idf-by { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: rgba(127,127,140,.18); margin-inline-start: 6px; }
+.idf-by { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; margin-inline-start: 6px; }
+.idf.ok, .idf.unk, .idf.meh { background: var(--card); border-color: var(--lime); color: var(--text); }
+.idf.ok .idf-ico, .idf.unk .idf-ico, .idf.meh .idf-ico { background: #26223F; color: var(--lime); }
+.idf-by { background: #26223F !important; color: var(--lime); }

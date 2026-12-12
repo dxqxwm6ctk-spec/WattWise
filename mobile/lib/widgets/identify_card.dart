@@ -62,25 +62,22 @@ class IdentifyCard extends StatelessWidget {
       'teach' => 'التقطت بصمة جديدة',
       _ => 'انتهى الفحص',
     };
-    final (Color bg, Color border, Color fg, IconData icon) = ok
-        ? (WW.greenBg, WW.greenBright, WW.green, Icons.check_rounded)
-        : unknown
-            ? (WW.pendingBg, WW.warnBorder, WW.pendingFg, Icons.help_outline_rounded)
-            : (Colors.white, WW.line, WW.sub, Icons.more_horiz_rounded);
+    // One style for every result: white card, lavender accent (the app's approved look).
+    final icon = ok ? Icons.check_rounded : unknown ? Icons.help_outline_rounded : Icons.more_horiz_rounded;
     final pf = f['pf'] as num?;
     return WWBox(
-      color: bg,
-      border: border,
+      color: Colors.white,
+      border: WW.accent,
       borderWidth: 1.5,
       radius: 20,
       padding: 14,
       child: Row(children: [
-        IconTile(icon: icon, bg: Colors.white, fg: fg, size: 36, iconSize: 20, radius: 18),
+        IconTile(icon: icon, bg: WW.accentBg, fg: WW.accentInk, size: 36, iconSize: 20, radius: 18),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Flexible(child: Text('$head: ${f['title'] ?? ''}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: fg))),
+              Flexible(child: Text('$head: ${f['title'] ?? ''}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: WW.ink))),
               if (unknown && f['by'] != null) ...[
                 const SizedBox(width: 6),
                 Pill(f['by'] == 'ai' ? 'AI' : 'قواعد', size: 11),
