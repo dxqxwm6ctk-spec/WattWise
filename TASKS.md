@@ -94,9 +94,9 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [ ] Fill the submission form (leader email + access code)
 
 ## Phase B: hardware at low voltage (when the kit arrives)
-- [ ] Blink LED, then PIR, DHT11, LDR, buttons, buzzer, LCD
-- [ ] Relay test with NO mains attached (check active-LOW)
-- [ ] PZEM-004T at low voltage in the lab only if safe
+- [x] Blink LED, then PIR, DHT11, LDR, buttons, buzzer, LCD (verified on the bench)
+- [x] Relay test (active-LOW); with mains by the electrician, socket 1 switched a lamp
+- [ ] PZEM-004T: first unit burned (mains on the CT screws), second gives no UART answer and is being replaced
 - [ ] Final firmware: POST readings, poll commands (written in `firmware/wattwise`, plus test sketches 01-09 and `docs/wiring.md`; compiled by CI only, not yet on a board)
 
 ## Phase C: mains (electrician only)

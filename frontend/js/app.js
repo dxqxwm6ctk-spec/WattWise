@@ -12,11 +12,6 @@ const TYPES = [
   { k: 'router', label: 'راوتر / إنترنت' }, { k: 'fridge', label: 'ثلاجة / فريزر', locked: true },
   { k: 'medical', label: 'جهاز طبي', locked: true }, { k: 'other', label: 'جهاز آخر' },
 ];
-const TIPS = [
-  'السخّان: شغّله قبل الاستحمام بساعة بدل تركه يعمل طوال اليوم.',
-  'أغلق الشبابيك أثناء تشغيل المكيّف، وسننبّهك تلقائيًا إن لاحظنا غير ذلك.',
-  'ضبط المكيّف على ٢٤° بدل ٢٢° مريح ويقلّل الاستهلاك.',
-];
 
 const ui = {
   tab: 'home', wiz: null, confirmId: null,
@@ -42,18 +37,18 @@ function statusCard() {
   const a = st.agent, last = st.last_approval;
   const dev = last && last.device_name ? last.device_name : 'الجهاز';
   let m;
-  if (!st.online && st.sensors_online) m = ['#7A4A00', '#E8B65C', 'الحساسات متصلة · بلا عدّاد', 'الحساسات تصل، لكن لا يوجد عدّاد كهرباء الآن، لذلك لا ينفّذ الوكيل أي إجراء تلقائي.'];
-  else if (!st.online) m = ['#B42318', '#F3C3BD', 'لا توجد قراءات', 'انقطعت القراءات، فعادت الأجهزة إلى وضعها الطبيعي دون إجراءات تلقائية.'];
-  else if (a.estop) m = ['#B42318', '#F3C3BD', 'WattWise متوقف', 'عادت كل الأجهزة إلى وضعها الطبيعي. لن نقترح شيئًا حتى تعيد تشغيله.'];
-  else if (a.safe_mode) m = ['#B42318', '#F3C3BD', 'لا يوجد اتصال', 'الراوتر مطفأ، لذا لن نطلب موافقة ولن ننفّذ شيئًا.'];
+  if (!st.online && st.sensors_online) m = ['#7A4A00', '#E8B65C', 'الحساسات متصلة · بلا عدّاد', 'لا يوجد عدّاد كهرباء الآن، فلا إجراءات تلقائية.'];
+  else if (!st.online) m = ['#B42318', '#F3C3BD', 'لا توجد قراءات', 'عادت الأجهزة إلى وضعها الطبيعي.'];
+  else if (a.estop) m = ['#B42318', '#F3C3BD', 'WattWise متوقف', 'عادت الأجهزة إلى وضعها الطبيعي.'];
+  else if (a.safe_mode) m = ['#B42318', '#F3C3BD', 'لا يوجد اتصال', 'لن ننفّذ شيئًا حتى يعود الاتصال.'];
   else if (!st.goal) m = ['#7A4A00', '#E8B65C', 'بانتظار هدف', 'أعطِ الوكيل هدفًا من لوحة التحكم ليبدأ.'];
   else m = {
-    analyzing: ['#7A4A00', '#E8B65C', 'جارٍ التحليل', 'لاحظنا جهازًا يعمل في غرفة فارغة. لحظات ونعود إليك.'],
+    analyzing: ['#7A4A00', '#E8B65C', 'جارٍ التحليل', 'جهاز يعمل في غرفة فارغة.'],
     executing: ['#15803D', '#BFE9CF', 'جارٍ الإطفاء', 'وصلت موافقتك.'],
-    verified: ['#15803D', '#4ADE80', 'تم ✓', `أطفأنا ${dev} وأكّد العدّاد ذلك. يظهر التوفير في قسم الفاتورة.`],
+    verified: ['#15803D', '#4ADE80', 'تم ✓', `أطفأنا ${dev} وأكّد العدّاد ذلك.`],
     rejected: ['#43434B', '#D4D4DC', 'رفضتَ، فلم نغيّر شيئًا', `بقي ${dev} كما هو.`],
     expired: ['#43434B', '#D4D4DC', 'لم يصل ردّ، فلم نفعل شيئًا', 'الصمت ليس موافقة.'],
-  }[a.phase] || ['#15803D', '#BFE9CF', 'كل شيء على ما يرام', 'البيت يعمل بشكل طبيعي ولا يوجد هدر الآن.'];
+  }[a.phase] || ['#15803D', '#BFE9CF', 'كل شيء على ما يرام', 'لا يوجد هدر الآن.'];
   return `
     <div style="border-radius:20px;background:#FFFFFF;border:1.5px solid ${m[1]};padding:14px 16px;display:flex;flex-direction:column;gap:4px">
       <span style="font-size:14px;font-weight:700;color:${m[0]}">${m[2]}</span>
@@ -96,7 +91,7 @@ function pumpAlertCard() {
         ${a.can_act ? `<button data-act="alert-act" data-id="${a.id}" style="height:52px;border-radius:16px;border:0;background:#FFB35C;color:#0B0B0F;font-size:16px;font-weight:700;cursor:pointer">أطفئها؟</button>` : ''}
         <button data-act="alert-dismiss" data-id="${a.id}" style="height:52px;border-radius:16px;border:1px solid #4A4A55;background:transparent;color:#fff;font-size:16px;font-weight:600;cursor:pointer">اتركها</button>
       </div>
-      <span style="font-size:11.5px;color:#B4B4BE;text-align:center">«أطفئها؟» يرسل طلب موافقة، ولا نطفئها قبل ردّك.</span>
+      <span style="font-size:11.5px;color:#B4B4BE;text-align:center">«أطفئها؟» يرسل طلب موافقة فقط.</span>
     </div>`;
 }
 
@@ -314,7 +309,7 @@ function devicesTab() {
     <div style="display:flex;flex-direction:column;gap:8px">
       <button data-act="open-plug" style="height:52px;border-radius:18px;border:none;background:#0B0B0F;color:#F5F5F7;font-size:15px;font-weight:700;cursor:pointer">🔌 + إضافة مقبس ذكي (Wi-Fi)</button>
       <button data-act="open-wiz" style="height:52px;border-radius:18px;border:1.5px dashed #A3A3AD;background:transparent;color:#0B0B0F;font-size:15px;font-weight:600;cursor:pointer">+ إضافة جهاز عبر العدّاد الرئيسي</button>
-      ${st.agent.safe_mode ? `<div style="border-radius:18px;background:#FFF3DB;border:1.5px solid #E8B65C;padding:14px 16px;font-size:13.5px;line-height:1.6;color:#5E3A00">الراوتر مطفأ، وفي الواقع سينقطع التطبيق هنا. WattWise في الوضع الآمن ولن ينفّذ شيئًا.</div>` : ''}
+      ${st.agent.safe_mode ? `<div style="border-radius:18px;background:#FFF3DB;border:1.5px solid #E8B65C;padding:14px 16px;font-size:13.5px;line-height:1.6;color:#5E3A00">الراوتر مطفأ. WattWise في الوضع الآمن ولن ينفّذ شيئًا.</div>` : ''}
       ${confirmDev ? `
       <div style="border-radius:20px;background:#FFF3DB;border:1.5px solid #E8B65C;padding:16px;display:flex;flex-direction:column;gap:10px">
         <span style="font-size:15px;font-weight:700">إطفاء ${esc(confirmDev.name)}؟</span>
@@ -369,8 +364,6 @@ function billTab() {
         <span class="mono" style="font-size:22px;font-weight:500" dir="ltr">${fmt(st.forecast.jod, 2)} JD · ${fmt(st.forecast.kwh, 1)} kWh</span>
         <span style="font-size:12.5px;color:#64646E">${st.forecast.accuracy.hours ? `خطأ التوقّع ≈ ${fmt(st.forecast.accuracy.mean_err_pct, 0)}% (مقاس بالعدّاد)` : 'جارٍ قياس دقة التوقّع'}</span>
       </div>` : ''}
-      <span class="sub" style="padding-top:4px">نصائح (لا ننفّذها تلقائيًا)</span>
-      ${TIPS.map(t => `<div class="box" style="font-size:14px;line-height:1.65">${t}</div>`).join('')}
     </div>`;
 }
 
@@ -407,7 +400,7 @@ function schedTab() {
   const hasHeater = st.devices.some(d => d.kind === 'heater' && d.tier === 'T1' && !d.sensitive);
   const heater = !hasHeater ? '' : `<div style="border-radius:22px;background:#E7F8EE;padding:18px;display:flex;flex-direction:column;gap:10px">
       <span style="font-size:17px;font-weight:700">سخّان الماء الذكي</span>
-      <span style="font-size:13px;line-height:1.65;color:#15803D">من أكبر الأحمال. نشغّله قبل الاستحمام فقط، ولا يعمل أكثر من ٣ ساعات متواصلة.</span>
+      <span style="font-size:13px;line-height:1.65;color:#15803D">يعمل قبل الاستحمام فقط، ولا يزيد عن ٣ ساعات متواصلة.</span>
       <input id="heater-hint" value="${esc(h.hint)}" aria-label="متى تستحمّون؟" placeholder="متى تستحمّون؟ مثلًا: الصباح ٦:٣٠" style="${field};border-color:#4ADE80">
       <button data-act="heater-suggest" class="btn-dark" style="height:50px;border-radius:16px;font-size:15px">${h.busy ? 'جارٍ التخطيط…' : 'اقترح جدولًا للسخّان'}</button>
       ${hr ? `<div style="display:flex;flex-direction:column;gap:8px">
@@ -595,7 +588,7 @@ function safetyTab() {
   const rules = [
     'لا يُطفئ الوكيل أي جهاز دون موافقتك، ويمكنك التحكم بأي جهاز يدويًا.',
     `تبقى حرارة أي غرفة مشغولة ضمن ${fmt(c.min_c)}–${fmt(c.max_c)}°.`,
-    'إذا انقطع الإنترنت أو الراوتر أو حدث عطل، يبقى كل شيء على وضعه الطبيعي دون أي إجراء تلقائي.',
+    'عند أي عطل أو انقطاع تبقى الأجهزة على وضعها الطبيعي.',
     'نعرف فقط إن كانت الغرفة مشغولة أم فارغة، بلا كاميرات.',
   ];
   return `
