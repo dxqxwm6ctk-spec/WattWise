@@ -374,7 +374,7 @@ class _AddDeviceWizardState extends State<AddDeviceWizard> {
                 if (measuring) ...[
                   const _MeasureBars(),
                   const SizedBox(height: 14),
-                  const Text('جارٍ القياس…', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  const Text('جاري التعرّف على البصمة…', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 4),
                   const Text('نقارن العدّاد قبل التشغيل وبعده.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: WW.sub)),
                 ] else if (learnedW > 0) ...[

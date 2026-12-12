@@ -436,7 +436,7 @@ function devicesSection() {
         <button class="btn btn-quiet btn-sm" data-act="open-wiz">+ جهاز عبر العدّاد</button>
       </div>
     </div>
-    ${learning}${confirm}${commandBar()}
+    ${learning}${WW.identify(st)}${confirm}${commandBar()}
     <div class="rooms">${rooms.join('')}</div>`;
 }
 

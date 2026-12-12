@@ -20,6 +20,8 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [x] Verification with the meter after each action; measured step becomes the load signature (NILM-lite)
 - [x] Teach mode: the AI learns a room's appliances from watt steps + power factor, asks in Arabic chat, saves fingerprints only after the user's yes (rules + optional LLM reading of replies); recognises them afterwards (`backend/nilm.py`, `backend/teach.py`)
 - [x] Unknown-device alert (no saved fingerprint) with a question to label it; fridge cycling and relay switches are not flagged; simulator: PZEM on one room's breaker, synthetic unlabeled devices, "stranger device" scenario
+- [x] "جاري التعرّف على البصمة…" card while the meter changes, then the result (dashboard, 3D house, phone page, Flutter home)
+- [ ] AI (LLM) names an unknown device from its fingerprint (phone charger, laptop, washer...), rules only as fallback: code + tests with a fake model done; not yet tried with the real API key
 - [x] Measured savings (kWh, JOD) from verified actions only; baseline line = actual + verified held-off loads
 - [x] Add-device flow: measure a new device's signature on the main meter
 - [x] Dashboard (plain HTML/JS + Chart.js) implementing the "WattWise Home" design
