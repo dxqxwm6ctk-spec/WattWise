@@ -87,7 +87,7 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [x] Simulator meter start scales with the day of the month (projected bill looked like 390 JD early in the month)
 - [x] Technical description, 2 pages (`docs/phase2/technical_description_ar.pdf`), team AI Geeks
 - [x] Data source statement (`docs/phase2/data_statement_ar.md`)
-- [x] Video script (`docs/phase2/video_script_ar.md`)
+- [x] Video script (kept outside the repo, in the team project files)
 - [ ] Make `main` the default branch on GitHub (team: Settings > General > Default branch)
 - [ ] Put an API key on Render so the LLM planner runs for real
 - [ ] A team member who did not build it runs it from the README only
