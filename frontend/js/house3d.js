@@ -375,10 +375,26 @@ export function createHouse(container, handlers) {
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
   scene.add(sun); scene.add(sun.target);
 
+  // Night sky: a dome of small stars and a moon. They fade in only at night.
+  const sky = new THREE.Group(); scene.add(sky);
+  const starPos = [];
+  for (let i = 0; i < 700; i++) {
+    const u = Math.random() * Math.PI * 2, v = 0.08 + Math.random() * 0.9;   // above the horizon only
+    const r = 120;
+    starPos.push(r * Math.cos(u) * Math.cos(v), r * Math.sin(v), r * Math.sin(u) * Math.cos(v));
+  }
+  const starGeo = new THREE.BufferGeometry(); starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+  const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: '#dfe4ff', size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+  sky.add(stars);
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(3.2, 32, 16), new THREE.MeshBasicMaterial({ color: '#f4f1ff', transparent: true, opacity: 0, fog: false }));
+  moon.position.set(-55, 48, -70); sky.add(moon);
+  const moonHalo = new THREE.Mesh(new THREE.SphereGeometry(5.5, 32, 16), new THREE.MeshBasicMaterial({ color: '#A9A4F7', transparent: true, opacity: 0, fog: false, depthWrite: false }));
+  moonHalo.position.copy(moon.position); sky.add(moonHalo);
+
   const world = new THREE.Group(); scene.add(world);
   const S = {
     rooms: {}, devs: {}, wires: {}, anchors: {}, meterPos: new THREE.Vector3(), car: null, cable: null,
-    bounds: { w: 10, d: 8 }, view: 'iso', tween: null, night: 1, pulse: 0,
+    bounds: { w: 10, d: 8 }, view: 'iso', tween: null, night: 1, pulse: 0, sky: 'night',
   };
 
   // ---- build from the state (rooms and devices) ----
@@ -463,7 +479,8 @@ export function createHouse(container, handlers) {
         const frame = new THREE.LineSegments(new THREE.EdgesGeometry(glass.geometry), new THREE.LineBasicMaterial({ color: '#d8d8d8' }));
         glass.add(frame);
         world.add(glass);
-        if (!S.rooms[roomId].windowGlass) S.rooms[roomId].windowGlass = { mesh: glass, horiz, base: glass.position.clone() };
+        if (!S.rooms[roomId].windowGlass) S.rooms[roomId].windowGlass = { mesh: glass, horiz, base: glass.position.clone(),
+          lit: new THREE.MeshStandardMaterial({ color: '#3a3324', emissive: '#ffcf7a', emissiveIntensity: 0, roughness: 0.4 }) };
       }
     };
     for (const r of inside) {
@@ -613,18 +630,24 @@ export function createHouse(container, handlers) {
   function update(st, ui) {
     S.st = st; S.ui = ui;
     // day / night from the site clock
+    // ui.sky: 'night' (default, for the demo), 'day', or 'auto' (follows the site clock).
+    S.sky = ui.sky || 'night';
     const [hh, mm] = (st.clock || '20:00').split(':').map(Number);
     const h = hh + mm / 60;
     const day = Math.max(0, Math.min(1, (Math.min(h - 5.5, 19 - h)) / 1.5));   // 0 night .. 1 day
-    S.night = 1 - day;
+    S.nightTarget = S.sky === 'night' ? 1 : S.sky === 'day' ? 0 : 1 - day;
     const pend = ui.pendingDevice;
     for (const r of st.rooms) {
       const R = S.rooms[r.id]; if (!R) continue;
       R.state = pend && st.devices.find(d => d.id === pend)?.room === r.id ? 'pend' : r.waste ? 'waste' : null;
       R.sel = ui.room === r.id;
+      // a room glows from inside when a lamp (or a screen) in it is on
+      R.lamp = st.devices.some(d => d.room === r.id && d.is_on && d.kind === 'light');
+      R.glow = R.lamp || st.devices.some(d => d.room === r.id && d.is_on && (d.kind === 'tv' || d.kind === 'pc'));
       if (R.windowGlass) {
         const open = r.window_open === true;
-        R.windowGlass.mesh.material = open ? new THREE.MeshPhysicalMaterial({ color: '#8fc7ff', transparent: true, opacity: 0.55, emissive: '#3b8ad8', emissiveIntensity: 0.6 }) : M.glass;
+        R.windowGlass.open = open;
+        if (open) R.windowGlass.mesh.material = R.windowGlass.openMat || (R.windowGlass.openMat = new THREE.MeshPhysicalMaterial({ color: '#8fc7ff', transparent: true, opacity: 0.55, emissive: '#3b8ad8', emissiveIntensity: 0.6 }));
         R.windowGlass.mesh.position.y = R.windowGlass.base.y + (open ? 0.35 : 0);
       }
     }
@@ -655,7 +678,11 @@ export function createHouse(container, handlers) {
     controls.update();
 
     // lighting
+    S.night += ((S.nightTarget ?? S.night) - S.night) * Math.min(1, dt * 3);   // smooth day <-> night
     const night = S.night;
+    stars.material.opacity = night * 0.9;
+    moon.material.opacity = night; moonHalo.material.opacity = night * 0.12;
+    sky.visible = night > 0.02;
     renderer.toneMappingExposure = 1.0 - night * 0.25;
     sun.intensity = 2.4 * (1 - night) + 0.25 * night;
     sun.color.set(night > 0.5 ? '#8fa8d8' : '#fff1d6');
@@ -664,8 +691,8 @@ export function createHouse(container, handlers) {
     const sh = Math.max(b.w, b.d) * 0.85 + 4;
     Object.assign(sun.shadow.camera, { left: -sh, right: sh, top: sh, bottom: -sh, near: 1, far: 70 }); sun.shadow.camera.updateProjectionMatrix();
     hemi.intensity = 0.65 * (1 - night) + 0.18 * night;
-    const sky = new THREE.Color('#9ec3e6').lerp(new THREE.Color('#0b1020'), night);
-    scene.background = sky; scene.fog.color.copy(sky);
+    const skyCol = new THREE.Color('#9ec3e6').lerp(new THREE.Color('#0b0d1e'), night);
+    scene.background = skyCol; scene.fog.color.copy(skyCol);
     scene.environmentIntensity = 0.55 * (1 - night) + 0.12 * night;
 
     // rooms
@@ -674,6 +701,12 @@ export function createHouse(container, handlers) {
       if (col) { R.over.material.color.set(col); R.over.material.opacity = 0.18 + 0.22 * S.pulse; }
       else R.over.material.opacity = Math.max(0, R.over.material.opacity - dt);
       R.edge.material.opacity = R.sel ? 0.95 : 0;
+      const W = R.windowGlass;
+      if (W && !W.open) {   // closed window: clear glass by day, warm light at night if the room is lit
+        const g = night * (R.lamp ? 1.6 : R.glow ? 0.5 : 0);
+        W.lit.emissiveIntensity += (g - W.lit.emissiveIntensity) * Math.min(1, dt * 4);
+        W.mesh.material = W.lit.emissiveIntensity > 0.03 ? W.lit : M.glass;
+      }
     }
 
     // devices
