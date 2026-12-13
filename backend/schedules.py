@@ -14,6 +14,7 @@ All times are on the *site clock* (the meter's clock). The simulator runs 60x
 faster, so in the demo "after 30 minutes" takes 30 real seconds.
 """
 
+import math
 import re
 import time
 
@@ -26,7 +27,13 @@ TIER = "SCHED"   # audit-log tier for timers and schedules
 # ---------- the site clock ----------
 
 def site_now(conn, site: str) -> float:
-    """The latest meter timestamp (the simulator's fast clock, or real time on the ESP32)."""
+    """The site's clock: the simulator's fast clock, or real time for a real device.
+
+    A real device site (the lab ESP32) always uses the server's real time, so its timers and
+    schedules run even with no meter (PZEM missing) or an old meter reading in the database.
+    """
+    if (config.load_sites().get(site) or {}).get("source") == "device":
+        return time.time()
     m = db.latest_meter(conn, site)
     return m["meter_ts"] if m else time.time()
 
@@ -160,15 +167,31 @@ def add_schedule(conn, site: str, device_id: str, on_time: str | None, off_time:
 
 
 def add_timer(conn, site: str, device_id: str, minutes: int, turn_on: bool, run_now: bool = False) -> dict:
-    """A one-off timer. run_now=True means "run it FOR n minutes": switch on now, off later."""
+    """A one-off timer.
+
+    run_now=False: "switch it on/off AFTER n minutes" (nothing changes now).
+    run_now=True:  "FOR n minutes": switch to the opposite now, and back to turn_on after n.
+                   turn_on=False -> "run it for 30 min"; turn_on=True -> "keep it off for 30 min".
+    """
     require_site(site)
     d = require_device(conn, site, device_id)
     decision = policy.check_timer(d, minutes)
     if not decision.allowed:
         raise ActionError(decision.reason_ar)
+    # A device has one timer at a time: a new timer replaces the old one (no surprises later).
+    conn.execute("DELETE FROM timers WHERE site=? AND device_id=?", (site, device_id))
     if run_now:
-        _switch(conn, site, d, True, f"شغّلنا {d['name']} لمدة {fmt_minutes(minutes)} ، وسينطفئ تلقائيًا بعدها.",
-                actor="human")
+        now_on = not turn_on
+        if now_on:
+            msg = f"شغّلنا {d['name']} لمدة {fmt_minutes(minutes)} ، وسينطفئ تلقائيًا بعدها."
+        else:
+            msg = f"أطفأنا {d['name']} لمدة {fmt_minutes(minutes)} ، وسيعود للعمل تلقائيًا بعدها."
+        if not _switch(conn, site, d, now_on, msg, actor="human"):
+            if bool(d["is_on"]) != now_on:   # the guard refused (for example a smart-plug rule)
+                raise ActionError(f"لم نستطع {'تشغيل' if now_on else 'إطفاء'} {d['name']} الآن.")
+            db.audit(conn, site, TIER, "human", "timer_added",
+                     f"مؤقّت: {d['name']} {'يعمل' if now_on else 'مطفأ'} أصلًا، "
+                     f"و{'سينطفئ' if not turn_on else 'سيعمل'} بعد {fmt_minutes(minutes)}.")
     due = site_now(conn, site) + minutes * 60
     cur = conn.execute(
         "INSERT INTO timers (site, device_id, turn_on, due_ts, minutes, created_ts) VALUES (?,?,?,?,?,?)",
@@ -222,10 +245,13 @@ def listing(conn, site: str) -> dict:
         d = names.get(t["device_id"])
         if not d:
             continue
-        left = max(0, round((t["due_ts"] - now) / 60))
+        secs = max(0, t["due_ts"] - now)
+        left = math.ceil(secs / 60)
+        when = f"بعد {fmt_minutes(left)}" if secs >= 30 else "خلال ثوانٍ"
         out_t.append({"id": t["id"], "device_id": t["device_id"], "device_name": d["name"],
-                      "turn_on": bool(t["turn_on"]), "minutes_left": left,
-                      "text": f"{'تشغيل' if t['turn_on'] else 'إطفاء'} {d['name']} بعد {fmt_minutes(left)}"})
+                      "turn_on": bool(t["turn_on"]), "minutes_left": left, "seconds_left": round(secs),
+                      "due_ts": t["due_ts"],
+                      "text": f"{'تشغيل' if t['turn_on'] else 'إطفاء'} {d['name']} {when}"})
     def card(d):
         return {"id": d["id"], "name": d["name"], "kind": d["kind"], "room": d["room"],
                 "room_name": room_names.get(d["room"], d["room"]), "is_on": bool(d["is_on"]),

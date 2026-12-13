@@ -76,6 +76,56 @@ class SafetyScreen extends StatelessWidget {
     );
   }
 
+  static const _emptyMins = [0, 1, 5, 10, 15, 30];
+
+  /// "Tell me after the room is empty for N minutes": the user's choice.
+  Widget _emptyDelayCard(BuildContext context) {
+    final e = st['empty_delay'] as Map<String, dynamic>?;
+    if (e == null) return const SizedBox.shrink();
+    final num cur = e['is_default'] == true ? 0 : (e['minutes'] as num? ?? 0);
+    Future<void> custom() async {
+      final ctrl = TextEditingController();
+      final v = await showDialog<String>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('مدة أخرى'),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            textDirection: TextDirection.ltr,
+            decoration: const InputDecoration(hintText: 'عدد الدقائق (0 إلى 120)'),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(c, ctrl.text), child: const Text('حفظ')),
+          ],
+        ),
+      );
+      final n = num.tryParse((v ?? '').trim());
+      if (n != null) await run(() => api.setEmptyDelay(n));
+    }
+
+    return WWBox(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const Text('متى أنبّهك أن الغرفة فارغة؟', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 6),
+        Text('يصلك التنبيه فقط بعد أن تبقى الغرفة بلا حركة هذه المدة. الآن: ${cur == 0 ? 'فورًا (للعرض)' : 'بعد ${WW.fmt(cur, cur % 1 == 0 ? 0 : 1)} دقيقة'}',
+            style: const TextStyle(fontSize: 13.5, height: 1.6, color: WW.sub)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final n in _emptyMins)
+            ChoiceChip(
+              label: Text(n == 0 ? 'فورًا' : '$n د'),
+              selected: cur == n,
+              onSelected: (_) => run(() => api.setEmptyDelay(n)),
+            ),
+          ActionChip(label: const Text('مدة أخرى…'), onPressed: custom),
+        ]),
+      ]),
+    );
+  }
+
   static const _never = [
     ('الثلاجة', Icons.kitchen_outlined, Color(0xFFFF9C8A)),
     ('إنذار الحريق', Icons.local_fire_department_outlined, Color(0xFFFFB35C)),
@@ -125,6 +175,8 @@ class SafetyScreen extends StatelessWidget {
         ),
         const SizedBox(height: 14),
       ],
+      _emptyDelayCard(context),
+      const SizedBox(height: 14),
       WWBox(
         dark: true,
         radius: 24,

@@ -94,8 +94,11 @@ def check_switch(device: dict, turn_on: bool, actor: str, room: dict | None,
             return Decision(False, "comfort_max_temp",
                             f"الحرارة {temp:.1f}° فوق حد الراحة ({config.COMFORT_MAX_TEMP_C:.0f}°) والغرفة مشغولة.")
 
-    # Comfort: never switch the light off on people sitting in the dark.
-    if device.get("kind") == "light" and occupied:
+    # Comfort: the agent never switches the light off on people sitting in the dark.
+    # (A timer or schedule is different: the human chose that exact time, like pressing the
+    # button themselves, e.g. "lamp off in 10 minutes" before leaving. Temperature limits
+    # above still apply to schedules.)
+    if device.get("kind") == "light" and occupied and actor != SCHEDULE:
         light = room.get("light")
         if light is None or light < config.DARK_LIGHT_LEVEL:
             return Decision(False, "comfort_dark", "الغرفة مشغولة والإضاءة الطبيعية قليلة.")

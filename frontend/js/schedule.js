@@ -30,13 +30,24 @@ const WWSched = (() => {
     on: '', off: '', days: ALL.slice(),
     review: null,        // the server's preview, waiting for "confirm"
     msg: '', busy: false,
+    tMode: 'for_on',     // quick timer: for_on | off_after | on_after | for_off
+    tMin: 30,            // quick timer: minutes
   };
+  // Quick timer kinds -> what the server needs (turn_on = the state at the END; run_now = switch now too).
+  const TMODES = [
+    ['for_on', 'شغّله لمدة', { turn_on: false, run_now: true }],
+    ['off_after', 'أطفئه بعد', { turn_on: false, run_now: false }],
+    ['on_after', 'شغّله بعد', { turn_on: true, run_now: false }],
+    ['for_off', 'أطفئه لمدة', { turn_on: true, run_now: true }],
+  ];
+  const TMINS = [1, 5, 15, 30, 60, 120];
   let hooks = { rerender: () => {}, refresh: () => {}, toast: m => console.warn(m) };
 
   const api = (method, path, body) => WW.api(method, `/api/sites/${s.site}${path}`, body);
   const cur = () => s.data[s.site];
   const estText = e => e ? `≈ ${fmt(e.kwh, 1)} ك.و.س/يوم · ≈ ${fmt(e.jod, 2)} دينار/يوم (تقديري، غير مُقاس)` : '';
-  const minLabel = n => n === 30 ? '30 دقيقة' : n === 60 ? 'ساعة' : 'ساعتين';
+  const minLabel = n => n === 60 ? 'ساعة' : n === 120 ? 'ساعتين' : n === 1 ? 'دقيقة' : `${n} د`;
+  const countdown = sec => { const m = Math.floor(sec / 60), x = sec % 60; return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
   const when = r => [r.on_time && 'تشغيل ' + r.on_time, r.off_time && 'إطفاء ' + r.off_time].filter(Boolean).join(' ← ');
 
   async function load(site) {
@@ -104,14 +115,16 @@ const WWSched = (() => {
           <span class="sch-item-sub">${estText(r.estimate)}</span></div>
         <button class="sch-switch${r.enabled ? ' on' : ''}" data-act="sc-enable" data-id="${r.id}" data-on="${r.enabled ? 1 : 0}" aria-label="${r.enabled ? 'إيقاف الجدول' : 'تفعيل الجدول'}"><i></i></button>
         <button class="sch-btn danger sm" data-act="sc-del" data-id="${r.id}">حذف</button></div>`).join('');
-    const tRows = timers.map(t => `<div class="sch-item timer"><span class="sch-item-main">⏱ ${esc(t.text)}</span>
+    const tRows = timers.map(t => `<div class="sch-item timer"><span class="sch-item-main">⏱ ${esc(t.text)}${t.seconds_left != null ? ` <span class="mono" dir="ltr">${countdown(t.seconds_left)}</span>` : ''}</span>
         <button class="sch-btn sm" data-act="sc-timer-del" data-id="${t.id}">إلغاء</button></div>`).join('');
     const dayChips = DAYS.map(([n, label]) => `<button class="sch-chip${s.days.includes(n) ? ' sel' : ''}" data-act="sc-day" data-n="${n}">${label}</button>`).join('');
     const presets = PRESETS.map(([label, ds]) => {
       const sel = ds.length === s.days.length && ds.every(x => s.days.includes(x));
       return `<button class="sch-chip ghost${sel ? ' sel' : ''}" data-act="sc-preset" data-days="${ds.join(',')}">${label}</button>`;
     }).join('');
-    const timerBtns = isFor => [30, 60, 120].map(n => `<button class="sch-btn sm" data-act="sc-timer" data-min="${n}"${isFor ? ' data-for="1"' : ''}>${minLabel(n)}</button>`).join('');
+    const modeChips = TMODES.map(([k, label]) => `<button class="sch-chip${s.tMode === k ? ' sel' : ''}" data-act="sc-tmode" data-k="${k}">${label}</button>`).join('');
+    const minChips = TMINS.map(n => `<button class="sch-chip ghost${s.tMin === n ? ' sel' : ''}" data-act="sc-tmin" data-min="${n}">${minLabel(n)}</button>`).join('');
+    const modeLabel = (TMODES.find(m => m[0] === s.tMode) || TMODES[0])[1];
     const rv = s.review;
     const review = !rv ? '' : `<div class="sch-review" role="alertdialog" aria-label="راجع الجدول">
         <span class="sch-review-t">راجع قبل الحفظ</span>
@@ -142,8 +155,12 @@ const WWSched = (() => {
       ${review || `<button class="sch-btn primary wide" data-act="sc-preview">${s.busy ? 'جارٍ الفحص…' : 'راجع الجدول'}</button>`}
       ${s.msg ? `<span class="sch-msg">${esc(s.msg)}</span>` : ''}
       <div class="sch-sec">مؤقّت سريع</div>
-      <div class="sch-row"><span class="sch-lbl">إطفاء بعد</span>${timerBtns(false)}</div>
-      <div class="sch-row"><span class="sch-lbl">تشغيل لمدة</span>${timerBtns(true)}</div>
+      <div class="sch-chips">${modeChips}</div>
+      <div class="sch-chips">${minChips}</div>
+      <div class="sch-row"><span class="sch-lbl">أو اكتب المدة</span>
+        <input class="sch-field" type="number" id="sc-tmin" min="1" max="720" inputmode="numeric" value="${s.tMin}" style="width:90px" aria-label="المدة بالدقائق"> <span class="sch-lbl">دقيقة</span></div>
+      <button class="sch-btn primary wide" data-act="sc-timer">${esc(modeLabel)} ${esc(minLabel(s.tMin))}</button>
+      <span class="sch-item-sub">يعمل المؤقّت على السيرفر، حتى لو أغلقت الصفحة.</span>
     </div>`;
   }
 
@@ -210,8 +227,13 @@ const WWSched = (() => {
     }),
     'sc-enable': x => act(() => api('POST', `/schedules/${x.id}/enabled`, { enabled: x.on !== '1' })),
     'sc-del': x => act(() => api('DELETE', `/schedules/${x.id}`)),
-    'sc-timer': x => act(async () => {
-      await api('POST', '/timers', { device_id: s.dev, minutes: Number(x.min), turn_on: false, run_now: x.for === '1' });
+    'sc-tmode': x => { s.tMode = x.k; hooks.rerender(); },
+    'sc-tmin': x => { s.tMin = Number(x.min); hooks.rerender(); },
+    'sc-timer': () => act(async () => {
+      const n = Math.round(Number(s.tMin));
+      if (!(n >= 1 && n <= 720)) { s.msg = 'اكتب مدة من 1 إلى 720 دقيقة.'; return; }
+      const mode = (TMODES.find(m => m[0] === s.tMode) || TMODES[0])[2];
+      await api('POST', '/timers', { device_id: s.dev, minutes: n, ...mode });
       s.msg = 'أُضيف المؤقّت ✓';
     }),
     'sc-timer-del': x => act(() => api('DELETE', `/timers/${x.id}`)),
@@ -221,6 +243,7 @@ const WWSched = (() => {
   document.addEventListener('input', ev => {
     if (ev.target.id === 'sc-on') { s.on = ev.target.value; s.review = null; }
     if (ev.target.id === 'sc-off') { s.off = ev.target.value; s.review = null; }
+    if (ev.target.id === 'sc-tmin') { s.tMin = Number(ev.target.value) || 0; }
   });
 
   function init(h) {

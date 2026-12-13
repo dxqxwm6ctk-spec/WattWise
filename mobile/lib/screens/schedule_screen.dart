@@ -37,6 +37,18 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   List<int> days = [...allDays];
   Map<String, dynamic>? review;
   String formMsg = '';
+  // Quick timer: which kind and how many minutes.
+  String tMode = 'for_on';
+  int tMin = 30;
+  final tMinCtrl = TextEditingController(text: '30');
+  // (key, label, turnOn at the end, runNow)
+  static const timerModes = [
+    ('for_on', 'شغّله لمدة', false, true),
+    ('off_after', 'أطفئه بعد', false, false),
+    ('on_after', 'شغّله بعد', true, false),
+    ('for_off', 'أطفئه لمدة', true, true),
+  ];
+  static const timerMins = [1, 5, 15, 30, 60, 120];
 
   static const sites = [('home', 'البيت'), ('building', 'المبنى'), ('lab', 'المختبر')];
   // 0 = Sunday ... 6 = Saturday (the server's numbers). Shown from Saturday.
@@ -45,7 +57,11 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   static const presets = [('كل يوم', allDays), ('أيام العمل', [0, 1, 2, 3, 4]), ('العطلة', [5, 6])];
 
   static String hhmm(TimeOfDay t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-  static String minLabel(int n) => n == 30 ? '30 د' : n == 60 ? 'ساعة' : 'ساعتان';
+  static String minLabel(int n) => n == 60 ? 'ساعة' : n == 120 ? 'ساعتان' : n == 1 ? 'دقيقة' : '$n د';
+  static String countdown(num sec) {
+    final s = sec.round(), m = s ~/ 60, x = (s % 60).toString().padLeft(2, '0');
+    return m >= 60 ? '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}:$x' : '$m:$x';
+  }
   static String est(dynamic e) =>
       e == null ? '' : '≈ ${WW.fmt(e['kwh'], 1)} ك.و.س/يوم · ≈ ${WW.fmt(e['jod'], 2)} دينار/يوم (تقديري، غير مُقاس)';
 
@@ -65,6 +81,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   void dispose() {
     poll?.cancel();
     hint.dispose();
+    tMinCtrl.dispose();
     super.dispose();
   }
 
@@ -503,30 +520,30 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           ]),
         );
 
-    Widget quick(String title, bool isFor) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: WW.sub)),
-          const SizedBox(height: 8),
-          Row(children: [
-            for (final (i, n) in [30, 60, 120].indexed) ...[
-              if (i > 0) const SizedBox(width: 8),
-              Expanded(
-                child: SizedBox(
-                  height: 48,
-                  child: OutlinedButton(
-                    onPressed: () => runHere(() => api.addTimer('${d['id']}', n, runNow: isFor)),
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: WW.soft,
-                      foregroundColor: WW.ink,
-                      side: const BorderSide(color: WW.field),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                    child: Text(minLabel(n), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
-                  ),
-                ),
-              ),
-            ],
-          ]),
-        ]);
+    Widget chip(String text, bool sel, VoidCallback onTap) => GestureDetector(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(
+              color: sel ? WW.ink : Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: sel ? WW.accent : WW.field, width: sel ? 1.5 : 1),
+            ),
+            child: Text(text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: sel ? Colors.white : WW.ink)),
+          ),
+        );
+
+    final mode = timerModes.firstWhere((m) => m.$1 == tMode);
+
+    Future<void> startTimer() async {
+      final n = int.tryParse(tMinCtrl.text.trim()) ?? tMin;
+      if (n < 1 || n > 720) {
+        setState(() => formMsg = 'اكتب مدة من 1 إلى 720 دقيقة.');
+        return;
+      }
+      await runHere(() => api.addTimer('${d['id']}', n, turnOn: mode.$3, runNow: mode.$4));
+    }
 
     return [
       Align(
@@ -596,7 +613,13 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           child: Row(children: [
             const Icon(Icons.timer_outlined, size: 20, color: WW.pendingFg),
             const SizedBox(width: 12),
-            Expanded(child: Text('مؤقّت نشط: ${t['text']}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: WW.pendingText))),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('مؤقّت نشط: ${t['text']}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: WW.pendingText)),
+                if (t['seconds_left'] != null)
+                  Text(countdown(t['seconds_left'] as num), textDirection: TextDirection.ltr, style: WW.mono.copyWith(fontSize: 14, color: WW.pendingText)),
+              ]),
+            ),
             TextButton(
               onPressed: () => runHere(() => api.deleteTimer(t['id'])),
               style: TextButton.styleFrom(foregroundColor: WW.pendingText, minimumSize: const Size(0, 44)),
@@ -690,9 +713,38 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Text('مؤقّت سريع', style: h2),
           const SizedBox(height: 12),
-          quick('أطفئه بعد', false),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final m in timerModes) chip(m.$2, tMode == m.$1, () => setState(() => tMode = m.$1)),
+          ]),
           const SizedBox(height: 12),
-          quick('شغّله لمدة', true),
+          const Text('المدة', style: label),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final n in timerMins)
+              chip(minLabel(n), tMin == n, () => setState(() { tMin = n; tMinCtrl.text = '$n'; })),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            const Text('أو اكتبها:', style: TextStyle(fontSize: 13, color: WW.sub)),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 90,
+              child: TextField(
+                controller: tMinCtrl,
+                keyboardType: TextInputType.number,
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.center,
+                onChanged: (v) => setState(() => tMin = int.tryParse(v) ?? tMin),
+                decoration: const InputDecoration(isDense: true),
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Text('دقيقة', style: TextStyle(fontSize: 13, color: WW.sub)),
+          ]),
+          const SizedBox(height: 12),
+          WWButton('${mode.$2} ${minLabel(int.tryParse(tMinCtrl.text.trim()) ?? tMin)}', startTimer, height: 50, radius: 14),
+          const SizedBox(height: 6),
+          const Text('يعمل المؤقّت على السيرفر، حتى لو أغلقت التطبيق.', style: TextStyle(fontSize: 12, color: WW.sub)),
         ]),
       ),
       const SizedBox(height: 14),

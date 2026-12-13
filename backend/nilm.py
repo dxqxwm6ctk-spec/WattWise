@@ -621,7 +621,7 @@ def _recognised_waste(conn, site: str, now: float) -> None:
     on = db.get_state(conn, f"nilm_on:{site}") or {}
     if not on:
         return
-    from backend import agent, teach
+    from backend import actions, agent, teach
 
     changed = False
     for fid, info in on.items():
@@ -631,7 +631,7 @@ def _recognised_waste(conn, site: str, now: float) -> None:
         if not f or f["kind"] in config.FORBIDDEN_KINDS:
             continue
         empty_s = agent.empty_for_seconds(conn, site, f["room"], now)
-        if empty_s is None or empty_s < max(config.WASTE_EMPTY_S, 30):
+        if empty_s is None or empty_s < max(actions.empty_delay_s(conn, site), 30):
             continue
         info["tipped"] = changed = True
         msg = (f"{f['name']} يعمل في {room_name(conn, site, f['room'])} والغرفة فارغة. "

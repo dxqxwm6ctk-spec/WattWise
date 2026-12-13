@@ -185,6 +185,10 @@ def build(conn, site: str) -> dict:
         # NILM: "identifying the fingerprint..." while the meter changes, then the result.
         "identify": nilm.identify_state(conn, site, now),
         "comfort": {"min_c": config.COMFORT_MIN_TEMP_C, "max_c": config.COMFORT_MAX_TEMP_C},
+        # The user's choice: tell me only after the room has been empty this long.
+        "empty_delay": {"seconds": actions.empty_delay_s(conn, site),
+                        "minutes": (db.get_state(conn, f"empty_delay_s:{site}", None) or 0) / 60,
+                        "is_default": not db.get_state(conn, f"empty_delay_s:{site}", None)},
         "automation": schedules.listing(conn, site),
         "ev": ev.status(conn, site),
         # Teach mode chat, saved device fingerprints and unknown-device alerts.

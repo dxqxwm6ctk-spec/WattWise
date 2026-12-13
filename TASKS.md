@@ -45,6 +45,7 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [x] "Why is my bill like this?" analysis and a weekly text report to download
 - [x] Same features in the phone web page and the Flutter app (new Schedules tab); AC set temperature removed from the UI (on/off only)
 - [x] Schedule screen split into Home / Building / Lab, devices grouped by room, per-device control, weekday schedules, review-and-confirm before saving (web dashboard + phone page verified; Flutter checked by the CI build)
+- [x] Lab schedules and timers run on the server with no meter (PZEM) and in Jordan time on Render; quick timers: run for / off after / on after / off for, any minutes (1 to 720); user-set "room empty for N minutes" before we notify (web + phone page verified locally; Flutter passes `flutter analyze`)
 - [x] Interactive 3D house page (`house.html`, three.js bundled offline): realistic rooms, furniture, lighting and day/night, animated devices, energy flow, click-to-zoom, approval card, NILM step recognition, guided "how it works" tour that drives the real system; phone mockup on the dashboard moved behind a "معاينة الموبايل" button
 - [x] Home EV charger (simulated 7.4 kW): session recognised by its meter step, measured kWh, start/end notifications, smart-charging proposal (evening peak, approval, resume timer), excluded from savings
 - [ ] Show the interactive house inside the Flutter app (WebView or native)

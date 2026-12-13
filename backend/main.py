@@ -148,6 +148,10 @@ class TariffType(BaseModel):
     type: str
 
 
+class EmptyDelay(BaseModel):
+    minutes: float   # 0 = the quick demo default
+
+
 class LearnStart(BaseModel):
     kind: str
 
@@ -211,7 +215,9 @@ class NewTimer(BaseModel):
     device_id: str
     minutes: int
     turn_on: bool = False
-    run_now: bool = False      # "run it for N minutes": on now, off after N
+    # run_now=True: "for N minutes". Switch to the opposite now, then to turn_on after N.
+    # (turn_on=False + run_now: "run it FOR 30 min"; turn_on=True + run_now: "keep it off FOR 30 min")
+    run_now: bool = False
 
 
 class Offline(BaseModel):
@@ -365,6 +371,12 @@ def post_reset(site: str):
 def post_scenario(site: str, body: Scenario):
     _run(actions.set_scenario, site, body.name)
     return {"ok": True}
+
+
+@app.post("/api/sites/{site}/empty-delay")
+def post_empty_delay(site: str, body: EmptyDelay):
+    """The user picks how long a room must be empty before the agent notifies them."""
+    return _run(actions.set_empty_delay, site, body.minutes)
 
 
 @app.post("/api/sites/{site}/tariff")
