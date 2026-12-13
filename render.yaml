@@ -27,8 +27,15 @@ services:
         value: "1"
       - key: SIM_SITES
         value: home,building
-      # Optional: add ANTHROPIC_API_KEY in the Render dashboard
-      # (service > Environment). Never put it in this file.
+      # The Claude key. "sync: false" means Render asks for the value in its
+      # dashboard; the value itself is NEVER written in this file or the repo.
+      # Steps in Arabic: docs/deploy/claude_key_ar.md
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: LLM_MONTHLY_BUDGET_USD
+        value: "5"
+      - key: LLM_MAX_CALLS_PER_HOUR
+        value: "30"
       # For the REAL lab device (ESP32) add two more there, each a long random text:
       #   WATTWISE_DEVICE_KEY   the ESP32 sends it (DEVICE_KEY in firmware/wattwise/config.h)
       #   WATTWISE_CONTROL_KEY  needed to switch the real lab lamp/fan from the web pages

@@ -183,3 +183,46 @@ def test_anthropic_provider_refusal_is_an_error(monkeypatch):
                         lambda **kw: NS(stop_reason="refusal", usage=NS(input_tokens=1, output_tokens=0), content=[]))
     with pytest.raises(llm.ProviderError):
         p.run("s", "u", llm.SNAPSHOT_TOOLS, lambda n, i: {}, {"x"})
+
+
+def test_hourly_call_limit_switches_to_rules(conn, monkeypatch):
+    llm.set_provider(FakeProvider(final=("no_action", {"reason_ar": "x"})))
+    monkeypatch.setattr(config, "LLM_MAX_CALLS_PER_HOUR", 2)
+    assert llm.available(conn)
+    llm.add_spend(conn, llm.RunResult())
+    llm.add_spend(conn, llm.RunResult())
+    st = llm.status(conn)
+    assert st["mode"] == "rules" and "الساعة" in st["reason_ar"]
+
+
+def test_ai_status_never_shows_the_key(conn, monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend import main
+
+    secret = "sk-ant-api03-THIS-MUST-NOT-LEAK"
+    monkeypatch.setattr(config, "LLM_API_KEY", secret)
+
+    class FakeModels:
+        def retrieve(self, model):
+            return {"id": model}
+
+    class FakeClient:
+        models = FakeModels()
+
+        def with_options(self, **_):
+            return self
+
+    p = llm.AnthropicProvider.__new__(llm.AnthropicProvider)
+    import anthropic
+    p._anthropic, p.model, p.client = anthropic, "claude-opus-5-5", FakeClient()
+    llm.set_provider(p)
+    body = TestClient(main.app).get("/api/ai/status").text
+    assert secret not in body and "sk-ant" not in body
+    assert '"ok":true' in body.replace(" ", "")
+
+
+def test_key_check_without_key(monkeypatch):
+    monkeypatch.setattr(config, "LLM_API_KEY", "")
+    llm.set_provider(None)
+    r = llm.check_key()
+    assert r == {"key_set": False, "ok": False, "reason_ar": r["reason_ar"]}

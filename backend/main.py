@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import (actions, agent, alerts, assistant, bill_reader, config, connectivity, db, discovery, plugs, pump, report,
+from backend import (actions, agent, alerts, assistant, bill_reader, config, connectivity, db, discovery, llm, plugs, pump, report,
                      schedules, smartplugs, state, teach)
 from backend.plugs import scan as plug_scan
 
@@ -483,6 +483,16 @@ def post_command_run(site: str, body: Command):
 @app.get("/api/sites/{site}/why")
 def get_why(site: str):
     return _run(assistant.why_bill, site)
+
+
+@app.get("/api/ai/status")
+def get_ai_status():
+    """Is the Claude key working? Shows only yes/no, the model and this month's spend, never the key."""
+    with db.connect() as conn:
+        brain = llm.status(conn)
+    return {"key": llm.check_key(), "brain": brain,
+            "limits": {"monthly_budget_usd": config.LLM_MONTHLY_BUDGET_USD,
+                       "max_calls_per_hour": config.LLM_MAX_CALLS_PER_HOUR}}
 
 
 @app.get("/api/bill/status")
