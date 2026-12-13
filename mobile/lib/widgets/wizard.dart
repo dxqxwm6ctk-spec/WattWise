@@ -30,6 +30,7 @@ IconData kindIcon(String kind) => switch (kind) {
       'fridge' => Icons.kitchen_outlined,
       'medical' => Icons.medical_services_outlined,
       'fire_alarm' => Icons.local_fire_department_outlined,
+      'charger' => Icons.battery_charging_full_rounded,
       _ => Icons.more_horiz_rounded,
     };
 

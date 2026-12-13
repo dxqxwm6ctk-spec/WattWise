@@ -6,6 +6,7 @@ import time
 
 from backend import (actions, alerts, anomaly, billing, config, connectivity, db, ev, forecast, impact, llm,
                      mv, nilm, pump, schedules, smartplugs, teach, weather)
+from backend import swap
 
 CATEGORY = {"ac": "المكيّفات", "fan": "المكيّفات", "fridge": "الثلاجة", "heater": "سخّان الماء", "pump": "مضخة الماء", "ev": "شحن السيارة",
             "light": "الإنارة"}
@@ -50,6 +51,7 @@ def build(conn, site: str) -> dict:
 
     plug_rows = smartplugs.by_device(conn, site)
     devices = []
+    real_site = config.load_sites()[site]["source"] == "device"
     for d in devs:
         pr = plug_rows.get(d["id"])
         live = pr["power_w"] if pr and pr["meters"] and pr["online"] and pr["power_w"] is not None else None
@@ -62,6 +64,8 @@ def build(conn, site: str) -> dict:
             "signature_pf": d["signature_pf"], "load_type": nilm.load_type_ar(d["signature_pf"]),
             "added": bool(d["added"]), "agent_off": d["agent_off"],
             "plug": smartplugs.public(plug_rows.get(d["id"])),
+            # Added to the real lab with no relay or plug on it: watched only, switched by hand.
+            "no_relay": real_site and d.get("relay_channel") is None and pr is None,
         })
 
     pending = actions.pending_approval(conn, site)
@@ -182,6 +186,8 @@ def build(conn, site: str) -> dict:
         "breakdown": breakdown,
         "log": log,
         "learn": db.get_state(conn, f"learn:{site}"),
+        # A relay socket now feeds a different device than before (backend/swap.py): ask the owner.
+        "swap": swap.current(conn, site),
         # NILM: "identifying the fingerprint..." while the meter changes, then the result.
         "identify": nilm.identify_state(conn, site, now),
         "comfort": {"min_c": config.COMFORT_MIN_TEMP_C, "max_c": config.COMFORT_MAX_TEMP_C},

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../theme.dart';
 import '../widgets/identify_card.dart';
+import '../widgets/swap_card.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.st, required this.api, required this.run, required this.onApprove, required this.onReject});
@@ -27,6 +28,10 @@ class HomeScreen extends StatelessWidget {
       pending != null
           ? _ApprovalCard(p: pending, onApprove: () => run(() => onApprove(pending['id'])), onReject: () => run(() => onReject(pending['id'])))
           : _StatusCard(st: st),
+      if (st['swap'] != null) ...[
+        const SizedBox(height: 14),
+        SwapCard(s: st['swap'] as Map<String, dynamic>, api: api, run: run),
+      ],
       if (identify != null && identify['status'] != 'idle') ...[
         const SizedBox(height: 14),
         IdentifyCard(f: identify),

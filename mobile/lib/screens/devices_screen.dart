@@ -21,6 +21,8 @@ const deviceTypes = [
   (k: 'router', label: 'راوتر', locked: false),
   (k: 'fridge', label: 'ثلاجة', locked: true),
   (k: 'medical', label: 'جهاز طبي', locked: true),
+  (k: 'fan', label: 'مروحة', locked: false),
+  (k: 'charger', label: 'شاحن موبايل', locked: false),
   (k: 'other', label: 'آخر', locked: false),
 ];
 
@@ -180,6 +182,8 @@ class _DeviceTileState extends State<_DeviceTile> {
             : d['agent_off'] != 0
                 ? 'أطفأه WattWise بموافقتك'
                 : 'مطفأ';
+    // Added to the real lab: no relay on it, so the switch only records what you did by hand.
+    final line = d['no_relay'] == true ? 'بدون ريلاي · $state' : '${d['room_name']} · $state';
     const dur = Duration(milliseconds: 350);
 
     return AnimatedContainer(
@@ -219,7 +223,7 @@ class _DeviceTileState extends State<_DeviceTile> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${d['name']}', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: on ? Colors.white : WW.ink)),
               const SizedBox(height: 1),
-              Text('${d['room_name']} · $state',
+              Text(line,
                   overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: on ? WW.darkSub : WW.sub)),
             ]),
           ),
@@ -289,18 +293,29 @@ class _AddDeviceWizardState extends State<AddDeviceWizard> {
     (k: 'pc', label: 'حاسوب', locked: false),
     (k: 'router', label: 'راوتر', locked: false),
     (k: 'fridge', label: 'ثلاجة', locked: true),
+    (k: 'fan', label: 'مروحة', locked: false),
+    (k: 'charger', label: 'شاحن موبايل', locked: false),
     (k: 'other', label: 'آخر', locked: false),
   ];
+
+  // The real lab before its PZEM reads: no step to measure, so the watts come from the label.
+  bool get realSite => widget.st['source'] == 'device';
+  bool get byLabel => realSite && widget.st['online'] != true;
+  final wattsCtrl = TextEditingController();
+  int get labelW => int.tryParse(wattsCtrl.text.trim()) ?? 0;
+  static const typicalW = {'ac': 1100, 'light': 40, 'fan': 45, 'heater': 2000, 'tv': 110, 'washer': 500, 'pc': 150,
+      'router': 12, 'fridge': 150, 'charger': 10, 'other': 50};
 
   Map<String, dynamic>? get learn => widget.st['learn'] as Map<String, dynamic>?;
   int get learnedW => learn != null && learn!['status'] == 'done' ? (learn!['learned_w'] as num).toInt() : 0;
   bool get measuring => learn != null && learn!['status'] == 'measuring';
-  bool get canNext => [type != null, room != null, learnedW > 0, true][step];
+  bool get canNext => [type != null, room != null, byLabel ? labelW >= 1 : learnedW > 0, true][step];
   bool get lockedType => deviceTypes.any((x) => x.k == type && x.locked);
 
   @override
   void dispose() {
     nameCtrl.dispose();
+    wattsCtrl.dispose();
     super.dispose();
   }
 
@@ -315,7 +330,8 @@ class _AddDeviceWizardState extends State<AddDeviceWizard> {
     final name = nameCtrl.text.trim().isEmpty ? '${t.label} $roomName' : nameCtrl.text.trim();
     var ok = false;
     await widget.run(() async {
-      await widget.api.addDevice(kind: type!, room: room!, name: name, allow: allow && !lockedType);
+      await widget.api.addDevice(kind: type!, room: room!, name: name, allow: allow && !lockedType && !realSite,
+          labelW: byLabel ? labelW : null);
       ok = true;
     });
     if (ok) widget.onClose();
@@ -326,7 +342,10 @@ class _AddDeviceWizardState extends State<AddDeviceWizard> {
       case 0:
         return [
           ...stepHead('ما نوع الجهاز؟', 'سيتعرّف WattWise على الجهاز من بصمته على العدّاد الرئيسي.'),
-          KindGrid(kinds: meterKinds, selected: type, onPick: (k) => setState(() => type = k)),
+          KindGrid(kinds: meterKinds, selected: type, onPick: (k) => setState(() {
+                type = k;
+                wattsCtrl.text = '${typicalW[k] ?? 50}';
+              })),
         ];
       case 1:
         return [
@@ -342,6 +361,23 @@ class _AddDeviceWizardState extends State<AddDeviceWizard> {
           ]), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
           TextField(controller: nameCtrl, decoration: wwField('مثال: غسالة الحمّام')),
+        ];
+      case 2 when byLabel:
+        return [
+          ...stepHead('لنتعرّف عليه', 'عدّاد المختبر (PZEM) لا يرسل قراءات الآن، فلا أستطيع قياس بصمته.'),
+          const Text('كم واط مكتوب على ملصق الجهاز؟', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          TextField(
+            controller: wattsCtrl,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            textDirection: TextDirection.ltr,
+            onChanged: (_) => setState(() {}),
+            decoration: wwField('مثال: 10').copyWith(suffixText: 'W'),
+          ),
+          const SizedBox(height: 10),
+          const Text('رقم تقديري من الملصق، مش قياس. يظهر الجهاز في المختبر بخط من العدّاد، ولمّا يشتغل العدّاد بنقيس بصمته الحقيقية.',
+              style: TextStyle(fontSize: 13.5, height: 1.6, color: WW.sub)),
         ];
       case 2:
         Widget badge(String n) => Container(
@@ -406,6 +442,15 @@ class _AddDeviceWizardState extends State<AddDeviceWizard> {
           ),
         ];
       default:
+        if (realSite && !lockedType) {
+          return [
+            ...stepHead('ماذا يُسمح لـ WattWise أن يفعل؟'),
+            WWBox(
+              child: const Text('ريليه المختبر للّمبة والمروحة فقط، فهذا الجهاز بدون ريلاي: WattWise يراقبه وينبّهك، وأنت تشغّله وتطفيه بإيدك.',
+                  style: TextStyle(fontSize: 14, height: 1.6)),
+            ),
+          ];
+        }
         if (lockedType) {
           return [
             ...stepHead('ماذا يُسمح لـ WattWise أن يفعل؟'),

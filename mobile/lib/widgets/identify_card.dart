@@ -55,11 +55,12 @@ class IdentifyCard extends StatelessWidget {
     }
     final outcome = f['outcome'] as String?;
     final ok = outcome == 'recognised' || outcome == 'known' || outcome == 'teach';
-    final unknown = outcome == 'unknown';
+    final unknown = outcome == 'unknown' || outcome == 'swap';
     final head = switch (outcome) {
       'recognised' || 'known' => 'تعرّفت على البصمة',
       'unknown' => 'جهاز بلا بصمة محفوظة',
       'teach' => 'التقطت بصمة جديدة',
+      'swap' => 'البصمة مش مطابقة',
       _ => 'انتهى الفحص',
     };
     // One style for every result: white card, lavender accent (the app's approved look).

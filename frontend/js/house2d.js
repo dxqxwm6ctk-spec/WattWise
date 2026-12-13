@@ -26,24 +26,27 @@ export function renderPlan(st, opts) {
   const cols = columns(rooms.length, narrow);
   const rows = Math.ceil(rooms.length / cols);
   const top = PAD;
-  const W = PAD * 2 + cols * CELL_W, H = top + rows * CELL_H + PAD;
+  // One room (the lab): a wide tile, and the meter sits under it so its lines never cross the names.
+  const single = rooms.length === 1;
+  const cellW = single ? CELL_W * 2 : CELL_W;
+  const W = PAD * 2 + cols * cellW, H = top + rows * CELL_H + PAD + (single ? 130 : 0);
 
   // Room tiles, right to left (Arabic reading order).
   const pos = {};
   rooms.forEach((r, i) => {
     const c = i % cols, row = Math.floor(i / cols);
-    pos[r.id] = { x: PAD + (cols - 1 - c) * (CELL_W + GAP), y: top + row * (CELL_H + GAP), w: CELL_W, h: CELL_H, roof: r.id === 'roof' };
+    pos[r.id] = { x: PAD + (cols - 1 - c) * (cellW + GAP), y: top + row * (CELL_H + GAP), w: cellW, h: CELL_H, roof: r.id === 'roof' };
   });
 
   // The meter sits on the line between the first two rows (or under a single row), in the middle.
-  const meter = { x: W / 2, y: rows > 1 ? top + CELL_H : top + CELL_H - 40 };
+  const meter = { x: W / 2, y: single ? top + CELL_H + 80 : rows > 1 ? top + CELL_H : top + CELL_H - 40 };
 
   const pumps = st.pumps || [];
   const devs = [];
   for (const r of st.rooms) {
     const p = pos[r.id]; if (!p) continue;
     const list = st.devices.filter(d => d.room === r.id);
-    const perRow = Math.min(list.length, p.roof ? 4 : 3) || 1;
+    const perRow = Math.min(list.length, p.roof || single ? 5 : 3) || 1;
     list.forEach((d, i) => {
       const k = i % perRow, line = Math.floor(i / perRow), lines = Math.ceil(list.length / perRow);
       const x = p.roof ? p.x + p.w - 90 - k * 100 : p.x + p.w * (k + 1) / (perRow + 1);

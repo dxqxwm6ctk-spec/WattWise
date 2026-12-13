@@ -11,11 +11,15 @@ All data here is SYNTHETIC. The simulator clock runs 60x faster than real time
 Run:  python -m simulator.sim            (backend must be running on port 8000)
       python -m simulator.sim --site building     (the 10-room office floor)
       python -m simulator.sim --url http://192.168.1.10:8000 --speed 60
+      python -m simulator.sim --site lab --socket fan=charger
+          (plays the real lab before its PZEM works, ON YOUR LAPTOP ONLY, never next to the
+           real ESP32: a phone charger sits in the fan's relay socket, to demo backend/swap.py)
 """
 
 import argparse
 import json
 import math
+import os
 import random
 import time
 import urllib.error
@@ -31,7 +35,7 @@ UNKNOWN_LOAD_W = 700
 # True power of a newly plugged-in device, per kind (the backend never sees this;
 # it has to measure the step on the meter, like with real hardware).
 NEW_DEVICE_W = {"ac": 1100, "light": 30, "heater": 1800, "tv": 110, "washer": 600, "pc": 180,
-                "router": 12, "fridge": 150, "medical": 80, "other": 75, "fan": 45, "pump": 750, "ev": 3700}
+                "router": 12, "fridge": 150, "medical": 80, "other": 75, "fan": 45, "pump": 750, "ev": 3700, "charger": 10}
 
 # Demo "stranger_device" scenario: a small device with no saved fingerprint (unknown-device alert).
 STRANGER_W, STRANGER_PF = 60, 0.7
@@ -45,23 +49,31 @@ TEACH_FIRST_S, TEACH_GAP_S = 6, 7
 # device's PF from the jump when it switches (backend/nilm.py).
 KIND_PF = {"light": 0.95, "heater": 1.0, "fan": 0.80, "ac": 0.85, "tv": 0.90, "pc": 0.95, "washer": 0.70,
            "fridge": 0.80, "router": 0.55, "other": 0.90, "fire_alarm": 0.60, "medical": 0.90,
-           "ev": 0.99}
+           "ev": 0.99, "charger": 0.55}
 
 
 def http_json(method: str, url: str, body: dict | None = None) -> dict:
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if os.environ.get("DEVICE_KEY"):          # the lab (a real-device site) wants the ESP32's key
+        headers["X-Device-Key"] = os.environ["DEVICE_KEY"]
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
     with urllib.request.urlopen(req, timeout=5) as resp:
         return json.loads(resp.read())
 
 
 class House:
-    def __init__(self, site: str, speed: float, start_kwh: float):
+    def __init__(self, site: str, speed: float, start_kwh: float, socket: dict[str, str] | None = None):
         cfg = json.loads((ROOT / "config" / "sites.json").read_text(encoding="utf-8"))["sites"][site]
         self.site = site
         # Who is there in the evening snapshot (PIR: occupied or empty, nothing more) and base temperatures.
-        self.occupied_cfg = {r["id"]: r["sim"]["occupied"] for r in cfg["rooms"]}
-        self.base_temp = {r["id"]: r["sim"]["temp_c"] for r in cfg["rooms"]}
+        # (The lab has no "sim" values: one occupied room at 24 °C.)
+        self.occupied_cfg = {r["id"]: r.get("sim", {}).get("occupied", True) for r in cfg["rooms"]}
+        self.base_temp = {r["id"]: r.get("sim", {}).get("temp_c", 24.0) for r in cfg["rooms"]}
+        # The lab plays a precise PZEM (+-0.4 W); the houses a noisy whole-house meter (+-20 W).
+        self.noise_w = 0.4 if cfg["source"] == "device" else 20
+        # What is REALLY plugged into a relay socket: {"fan": "charger"} = a charger in the fan's socket.
+        self.socket = socket or {}
         self.demo_room = cfg.get("demo_waste", {}).get("room")
         self.devices = {d["id"]: d for d in cfg["devices"]}
         self.rooms = [r["id"] for r in cfg["rooms"]]
@@ -141,6 +153,8 @@ class House:
         d = self.devices[dev_id]
         if not self.on.get(dev_id):
             return 0.0
+        if dev_id in self.socket:            # another device sits in this relay's socket
+            return NEW_DEVICE_W.get(self.socket[dev_id], 75) * random.uniform(0.97, 1.03)
         minute = self.clock / 60
         if d["kind"] == "fridge":
             # The compressor cycles: on 15 minutes, off 10 (clean steps on the meter).
@@ -189,7 +203,7 @@ class House:
         out = []
         for k, d in self.devices.items():
             if room is None or d["room"] == room:
-                out.append((self.device_w(k), KIND_PF.get(d["kind"], 0.9)))
+                out.append((self.device_w(k), KIND_PF.get(self.socket.get(k, d["kind"]), 0.9)))
         if room is None:
             out += [(self.device_w(k), KIND_PF.get(self.extra_kind.get(k, "other"), 0.9))
                     for k in self.extra_w if k not in self.plug_w]
@@ -213,7 +227,7 @@ class House:
 
     def reading(self) -> dict:
         self.step_ev()
-        power, pf = self.total(self.loads(), 20)
+        power, pf = self.total(self.loads(), self.noise_w)
         minute = self.clock / 60
         volt = 229.4 + math.sin(minute) * 0.8
         self.energy_kwh += power / 1000 * (self.speed / 3600)
@@ -267,11 +281,13 @@ def main() -> None:
     ap.add_argument("--speed", type=float, default=60, help="simulated seconds per real second")
     ap.add_argument("--start-kwh", type=float, default=None,
                     help="synthetic meter reading at start (default: about 19 kWh per day of this month so far)")
+    ap.add_argument("--socket", action="append", default=[], metavar="DEVICE=KIND",
+                    help="another device in a relay socket, e.g. fan=charger (lab socket-change demo)")
     args = ap.parse_args()
     if args.start_kwh is None:
         args.start_kwh = default_start_kwh()
 
-    house = House(args.site, args.speed, args.start_kwh)
+    house = House(args.site, args.speed, args.start_kwh, dict(s.split("=", 1) for s in args.socket))
     house.learning_id = None
     print(f"Simulator running: site={args.site}  {args.url}  speed x{args.speed:g}  (Ctrl+C to stop)")
     while True:

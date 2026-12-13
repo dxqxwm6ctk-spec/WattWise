@@ -457,7 +457,7 @@ function devicesSection() {
         <button class="btn btn-quiet btn-sm" data-act="open-wiz">+ جهاز عبر العدّاد</button>
       </div>
     </div>
-    ${learning}${WW.identify(st)}${confirm}${commandBar()}
+    ${learning}${WW.swapCard(st)}${WW.identify(st)}${confirm}${commandBar()}
     <div class="rooms">${rooms.join('')}</div>`;
 }
 
@@ -475,7 +475,8 @@ function deviceChip(d, room) {
     pp ? `تعمل منذ ${mmssMin(pp.running_min || 0)} · المعتاد ${pp.usual_min} د` : '',
     d.agent_off ? 'أطفأه الوكيل بموافقتك' : '',
     d.sensitive && !locked ? 'إطفاؤه يقطع تطبيق الموافقة' : '',
-    !d.allow && !locked ? 'يدوي فقط' : '',
+    d.no_relay ? 'بدون ريلاي: باليد' : !d.allow && !locked ? 'يدوي فقط' : '',
+    d.added && !d.signature_measured ? 'واط تقديري' : '',
     d.plug ? `مقبس ذكي ${d.plug.online ? 'متصل' : 'غير متصل'}` : '',
     d.added ? 'جديد' : '',
   ].filter(Boolean).join(' · ');
@@ -1028,5 +1029,6 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Escape') $('phone-d
 fetch('/api/connect').then(r => r.json()).then(d => { $('connect-url').textContent = d.url; }).catch(() => {});
 WW.billStatus().then(x => { ui.bill.status = x; }).catch(() => {});
 WWSched.init({ rerender: () => st && renderAll(), refresh, toast });
+WW.onAction(WW.swapActions(async msg => { await refresh(); toast(msg); }));
 refresh();
 setInterval(refresh, 1000);

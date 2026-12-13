@@ -381,7 +381,7 @@ IDENTIFY_SYSTEM = (
     "Call submit_identification once."
 )
 
-IDENTIFY_KINDS = ["light", "fan", "ac", "heater", "tv", "pc", "router", "fridge", "washer", "pump", "ev", "other"]
+IDENTIFY_KINDS = ["light", "fan", "ac", "heater", "tv", "pc", "router", "fridge", "washer", "pump", "ev", "charger", "other"]
 
 
 def identify_tools() -> list[dict]:

@@ -49,7 +49,7 @@ NOISY_UNKNOWN_MIN_W = 100  # on the noisy main meter only big unknown devices ar
 # (kind, Arabic label, watts min, watts max, pf min, pf max)
 GUESSES = [
     ("light", "مصباح LED صغير", 2, 15, 0.45, 0.95),
-    ("other", "شاحن هاتف", 3, 25, 0.3, 0.62),
+    ("charger", "شاحن هاتف", 3, 25, 0.3, 0.62),
     ("router", "راوتر أو مودم", 5, 15, 0.45, 0.75),
     ("light", "مصباح LED كبير", 15, 60, 0.9, 0.97),
     ("light", "لمبة عادية (توهّج أو هالوجين)", 25, 150, 0.97, 1.0),
@@ -288,6 +288,8 @@ def observe(conn, site: str, payload: dict, now: float | None = None) -> None:
 
     teach.check(conn, site, now)
     collect_ai(conn, site, now)
+    from backend import swap
+    swap.collect(conn, site, now)
     _recognised_waste(conn, site, now)
 
 
@@ -303,6 +305,9 @@ def _handle(conn, site: str, ev: dict, changes: list[dict], now: float) -> None:
     if any(c["room"] == room for c in changes) if on_circuit else changes:
         recent = [c for c in changes if not on_circuit or c["room"] == room]
         d = db.device(conn, site, recent[-1]["device_id"])
+        from backend import swap   # swap imports nilm
+        if d and swap.check(conn, site, d, ev, now):
+            return                        # the meter says it is NOT that device: someone changed the socket
         name = d["name"] if d else "جهاز معروف"
         _result(site, ev, "known", f"{name} ({'اشتغل' if ev['dp'] > 0 else 'انطفأ'})",
                 "جهاز معروف تحكّمت به الريليه أو المستخدم للتو.", name)

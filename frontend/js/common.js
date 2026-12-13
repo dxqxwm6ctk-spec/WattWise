@@ -124,16 +124,47 @@ const WW = (() => {
             : 'أنتظر حتى يثبت لأقارنه بالبصمات المحفوظة.'}</span></div>
         <span class="idf-bar"></span></div>`;
     }
-    const cls = { recognised: 'ok', known: 'ok', unknown: 'unk', teach: 'ok', small: 'meh' }[f.outcome] || 'meh';
+    const cls = { recognised: 'ok', known: 'ok', unknown: 'unk', swap: 'unk', teach: 'ok', small: 'meh' }[f.outcome] || 'meh';
     const mark = { ok: '✓', unk: '?', meh: '·' }[cls];
     const pf = f.pf != null ? ` · <span class="mono" dir="ltr">PF ${fmt(f.pf, 2)}</span>` : '';
     const took = f.took_s ? ` · خلال <span class="mono" dir="ltr">${fmt(f.took_s, 0)}</span> ث` : '';
     const head = { recognised: 'تعرّفت على البصمة', known: 'تعرّفت على البصمة', unknown: 'جهاز بلا بصمة محفوظة',
-                   teach: 'التقطت بصمة جديدة', small: 'انتهى الفحص' }[f.outcome] || 'انتهى الفحص';
+                   teach: 'التقطت بصمة جديدة', small: 'انتهى الفحص', swap: 'البصمة مش مطابقة' }[f.outcome] || 'انتهى الفحص';
     return `<div class="idf ${cls}" role="status" aria-live="polite">
       <span class="idf-ico">${mark}</span>
       <div class="idf-t"><b>${head}: ${esc(f.title)}${f.outcome === 'unknown' && f.by ? ` <small class="idf-by">${f.by === 'ai' ? 'AI' : 'قواعد'}</small>` : ''}</b>
         <span>${w(f.step_w)}${pf}${where}${took} · ${esc(f.detail)}</span></div></div>`;
+  }
+
+  // A relay socket now feeds a different device (backend/swap.py): ask the owner. Same on every page.
+  // Neutral card with a lavender border (no full-colour fill); works on the light and the dark pages.
+  function swapCard(st) {
+    const s = st.swap;
+    if (!s) return '';
+    const g = (s.guess && s.guess[0]) || { label: 'جهاز', kind: 'other' };
+    const pf = s.pf != null ? ` · PF <span class="mono" dir="ltr">${fmt(s.pf, 2)}</span>` : '';
+    const btn = 'min-height:40px;padding:0 14px;border-radius:12px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer';
+    const q = s.back_name
+      ? `بصمته تطابق <b>${esc(s.back_name)}</b> اللي عندنا. نحطّه على هذا المخرج؟`
+      : `غالبًا <b>${esc(g.label)}</b>${s.by === 'ai' ? ' <small style="font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px;background:#EEEDFE;color:#4C45C7">AI</small>' : ''}. هل هو جهاز جديد؟`;
+    return `<div role="region" aria-label="جهاز آخر على مخرج الريليه" style="border:1.5px solid #A9A4F7;border-radius:18px;padding:14px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px;line-height:1.7">
+      <b style="font-size:15px">على ${esc(s.socket)} جهاز آخر غير ${esc(s.device_name)}</b>
+      <span style="font-size:13.5px">العدّاد قاس <span class="mono" dir="ltr">${Math.round(s.watts)} W</span>${pf} لمّا تحرّك الريليه، وبصمة ${esc(s.device_name)} <span class="mono" dir="ltr">${s.expected_w} W</span>. ${q}</span>
+      ${s.ai_reason ? `<span style="font-size:12.5px;opacity:.8">${esc(s.ai_reason)}</span>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${s.back_name
+          ? `<button data-act="swap-yes" data-id="${s.id}" style="${btn};border:none;background:#A9A4F7;color:#0B0B0F">نعم، ${esc(s.back_name)}</button>`
+          : (s.guess || [g]).slice(0, 2).map((x, i) => `<button data-act="swap-yes" data-id="${s.id}" data-k="${esc(x.kind)}" data-label="${esc(x.label)}"
+              style="${btn};${i ? 'border:1.5px solid #A9A4F7;background:transparent;color:inherit' : 'border:none;background:#A9A4F7;color:#0B0B0F'}">أضِفه: ${esc(x.label)}</button>`).join('')}
+        <button data-act="swap-no" data-id="${s.id}" style="${btn};border:1.5px solid currentColor;background:transparent;color:inherit">لا، هو نفس ${esc(s.device_name)}</button>
+      </div></div>`;
+  }
+  // The two answers. after(msg) refreshes the page and shows a short note.
+  function swapActions(after) {
+    return {
+      'swap-yes': async d => { const n = await post(`/swap/${d.id}/accept`, d.k ? { kind: d.k, name: d.label } : {}); await after(`صار «${n.name}» على هذا المخرج، ويظهر بخطّه في المختبر.`); },
+      'swap-no': async d => { await post(`/swap/${d.id}/dismiss`); await after('تمام، حدّثت البصمة.'); },
+    };
   }
 
   // Delegated click handling: <button data-act="name" data-id="..">
@@ -187,6 +218,6 @@ const WW = (() => {
     return 'الميكروفون غير متاح هنا. اكتب الأمر بدلًا من ذلك.';
   }
 
-  return { site, api, getState, post, render, esc, fmt, gauge, odometer, goalSteps, agentLabel, onAction, identify,
+  return { site, api, getState, post, render, esc, fmt, gauge, odometer, goalSteps, agentLabel, onAction, identify, swapCard, swapActions,
            billStatus, billPhoto, billManual, micError };
 })();
