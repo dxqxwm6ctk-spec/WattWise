@@ -147,8 +147,8 @@ function pop(el, t, a) { const p = clamp((t - a) / .45); const s = p <= 0 ? .6 :
 const part = new URLSearchParams(location.search).get('part') || 'intro';
 // Scene windows, in seconds of the voiceover file (voiceover-enhanced.m4a).
 const SCENES = part === 'intro'
-  ? [['i1', 0, 7.1], ['i2', 7.1, 21.75], ['i3', 21.75, 33.3], ['i4', 33.3, 38.2]]
-  : [['o1', 214.9, 229.4], ['o2', 229.4, 233.6]];
+  ? [['i1', 0, 9.2], ['i2', 9.2, 21.75], ['i3', 21.75, 33.3], ['i4', 33.3, 38.2]]
+  : [['o1', 215.3, 229.5], ['o2', 229.5, 233.6]];
 $('chrome').innerHTML = SCENES.map(() => '<i><b></b></i>').join('');
 
 function scene(id, t, a, b) {
@@ -164,25 +164,25 @@ const R = {
   i1(t) {
     pop($('heroLogo'), t, .2);
     fade($('heroName'), P(t, .5, .7), 40);
-    fade($('heroHassan'), P(t, 1.0), 18);
-    pop($('heroTeam'), t, 2.3);
-    fade($('heroTr'), P(t, 5.3), 18);
+    fade($('heroHassan'), P(t, 2.9), 18);
+    pop($('heroTeam'), t, 3.9);
+    fade($('heroTr'), P(t, 7.2), 18);
   },
   i2(t) {
-    pop($('p2home'), t, 8.3);
-    pop($('p2co'), t, 8.7);
-    fade($('p2bill'), P(t, 9.6), 30);
-    const g = P(t, 10.0, 1.2);
+    pop($('p2home'), t, 10.3);
+    pop($('p2co'), t, 10.9);
+    fade($('p2bill'), P(t, 11.6), 30);
+    const g = P(t, 11.9, 1.2);
     $('b1').style.height = 70 * g + 'px'; $('b2').style.height = 95 * g + 'px'; $('b3').style.height = 165 * g + 'px';
-    fade($('b4'), P(t, 10.6), 10);
-    fade($('p2a'), P(t, 11.9), 20);
-    $('p2s').style.transform = `scaleX(${P(t, 13.9, .5)})`;
-    fade($('p2b'), P(t, 14.6), 20);
+    fade($('b4'), P(t, 12.5), 10);
+    fade($('p2a'), P(t, 13.15), 20);
+    $('p2s').style.transform = `scaleX(${P(t, 14.7, .5)})`;
+    fade($('p2b'), P(t, 15.3), 20);
     pop($('p2e1'), t, 18.5);
-    pop($('p2e2'), t, 20.0);
+    pop($('p2e2'), t, 19.9);
   },
   i3(t) {
-    const cue = [22.5, 24.4, 27.4, 28.6, 30.6, 31.9];
+    const cue = [24.0, 25.4, 27.5, 28.6, 30.3, 31.9];
     cue.forEach((c, k) => {
       const el = $('s' + (k + 1));
       fade(el, P(t, c, .45), 0, -40);
@@ -192,7 +192,7 @@ const R = {
     fade($('ph'), P(t, 22.2, .6), 60);
     fade($('phTag'), P(t, 22.6), 10);
     // which app page is on the phone, per step
-    const pages = [['im_bill_goal', 22.2], ['im_devices', 24.4], ['im_home', 28.6], ['im_safety', 30.6], ['im_bill', 31.9]];
+    const pages = [['im_bill_goal', 22.2], ['im_devices', 25.4], ['im_home', 28.6], ['im_safety', 30.3], ['im_bill', 31.9]];
     pages.forEach(([id, a], k) => {
       const b = pages[k + 1] ? pages[k + 1][1] : 99;
       const p = Math.min(P(t, a, .35), 1 - P(t, b, .35));
@@ -205,15 +205,15 @@ const R = {
     fade($('realS'), P(t, 34.4), 20);
   },
   o1(t) {
-    const cue = [218.6, 219.8, 221.1, 223.0, 225.6, 226.4];
+    const cue = [218.55, 219.6, 220.75, 222.3, 223.9, 225.25];
     cue.forEach((c, k) => {
       pop($('c' + (k + 1)), t, c);
       if (k) $('a' + k).style.transform = `scaleX(${P(t, c - .25, .3)})`;
     });
-    fade($('code'), P(t, 227.2), 24);
+    fade($('code'), P(t, 226.9), 24);
   },
   o2(t) {
-    fade($('thanks'), P(t, 229.6, .8), 30);
+    fade($('thanks'), P(t, 229.7, .8), 30);
     fade($('tTeam'), P(t, 230.3), 20);
     fade($('tEv'), P(t, 230.8), 14);
   },
