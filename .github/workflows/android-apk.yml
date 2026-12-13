@@ -50,10 +50,12 @@ jobs:
 
       - name: Build the APK
         run: |
+          # Optional repository secret (Settings > Secrets and variables > Actions). Empty = the user types it in the app.
+          CONTROL_KEY="${{ secrets.WATTWISE_CONTROL_KEY }}"
           SERVER="${{ github.event.inputs.server }}"
           if [ -z "$SERVER" ]; then SERVER="$DEFAULT_SERVER"; fi
           echo "Server baked into the app: $SERVER"
-          flutter build apk --release --dart-define=WATTWISE_SERVER="$SERVER" --dart-define=WATTWISE_SITE="${{ github.event.inputs.site || 'lab' }}"
+          flutter build apk --release --dart-define=WATTWISE_SERVER="$SERVER" --dart-define=WATTWISE_SITE="${{ github.event.inputs.site || 'lab' }}" --dart-define=WATTWISE_CONTROL_KEY="$CONTROL_KEY"
           cp build/app/outputs/flutter-apk/app-release.apk WattWise.apk
           ls -lh WattWise.apk
 

@@ -62,6 +62,10 @@ class _RootPageState extends State<RootPage> {
   // The site shown on first start, until the user picks another one in the "الأمان" tab.
   // Set at build time: flutter build apk --dart-define=WATTWISE_SITE=lab
   static const _defaultSite = String.fromEnvironment('WATTWISE_SITE', defaultValue: 'home');
+  // Optional control key baked in at build time from the GitHub Actions secret WATTWISE_CONTROL_KEY,
+  // so the owner's own build can switch the real lab without typing the key. Never written in the code.
+  // A key typed in the "الأمان" tab wins over it.
+  static const _builtInControlKey = String.fromEnvironment('WATTWISE_CONTROL_KEY');
   // What the "where is the server?" dialog can return besides a typed address.
   static const _choiceSearch = '#search';
   static const _choiceScan = '#scan';
@@ -112,6 +116,12 @@ class _RootPageState extends State<RootPage> {
     // Use the saved address if the server answers there (for example the laptop during the
     // offline demo). Otherwise use the online server. Only if that fails too (no internet),
     // look for the laptop on the Wi-Fi.
+    // A saved address of an OLD online server (an earlier Render service) is replaced by the one this
+    // build was made for, otherwise an updated app would keep talking to the old server.
+    if (url != null && url != _cloudServer && url.contains('.onrender.com')) {
+      url = _cloudServer;
+      await _save(url);
+    }
     if (url != null && (kIsWeb || await isWattWise(url))) {
       _connect(url);
       return;
@@ -160,7 +170,7 @@ class _RootPageState extends State<RootPage> {
       api = WattWiseApi(
         baseUrl: url.replaceAll(RegExp(r'/+$'), ''),
         site: site,
-        controlKey: prefs.getString(_controlKey) ?? '',
+        controlKey: (prefs.getString(_controlKey) ?? '').isNotEmpty ? prefs.getString(_controlKey)! : _builtInControlKey,
       );
       st = null;
     });

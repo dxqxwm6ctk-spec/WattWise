@@ -256,7 +256,7 @@ function statusBox() {
     rejected: ['', '×', 'رفضتَ الطلب، فلم يتغيّر شيء', `بقي ${dev} كما هو.`],
     expired: ['', '–', 'انتهى الوقت دون ردّ، فلم أفعل شيئًا', 'الصمت ليس موافقة.'],
   }[a.phase] || ['', '✓', 'لا طلبات الآن', 'الوكيل يراقب، ولا يوجد هدر.'];
-  const restart = a.estop && st.online
+  const restart = a.estop && (st.online || st.sensors_online)
     ? '<button class="btn btn-quiet" style="margin-inline-start:auto" data-act="estop-release">أعِد تشغيل الوكيل</button>' : '';
   return `<div class="status ${m[0]}"><span class="status-ic" aria-hidden="true">${m[1]}</span>
     <div><div class="status-t">${m[2]}</div><div class="status-s">${m[3]}</div></div>${restart}</div>`;
