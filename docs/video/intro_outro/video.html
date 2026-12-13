@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<!-- Animated intro and outro for the WattWise Phase 2 video.
+     render(t) is a pure function of t (seconds in the voiceover file), so any frame can be rendered alone.
+     Open with ?part=intro or ?part=outro and call window.render(t). Rendered by render.js. -->
+<link rel="stylesheet" href="../../../frontend/css/fonts.css">
+<style>
+  :root{--bg:#F0EEE6;--panel:#FAF9F5;--ink:#1F1E1D;--muted:#6E6B62;--acc:#C96442;--teal:#2F6E68;--line:#E2DED3}
+  html,body{margin:0;background:var(--bg)}
+  #stage{width:1920px;height:1080px;position:relative;overflow:hidden;background:var(--bg);
+    font-family:'IBM Plex Sans Arabic',sans-serif;color:var(--ink)}
+  #dots{position:absolute;inset:-60px;background-image:radial-gradient(#D9D5C9 1.6px,transparent 1.8px);background-size:36px 36px}
+  .abs{position:absolute}
+  .scene{position:absolute;inset:0;opacity:0}
+  .title{position:absolute;left:120px;top:84px;font-size:66px;font-weight:700;letter-spacing:-.01em}
+  .title small{display:block;font-size:26px;font-weight:500;color:var(--acc);font-family:'JetBrains Mono',monospace;letter-spacing:.08em;margin-bottom:10px}
+  .card{background:var(--panel);border:1.5px solid var(--line);border-radius:28px;box-shadow:0 10px 30px rgba(60,50,30,.07)}
+  .pill{display:inline-flex;align-items:center;gap:12px;padding:12px 26px;border-radius:999px;font-size:28px;font-weight:600;background:var(--panel);border:1.5px solid var(--line)}
+  .pill.acc{background:var(--acc);color:#fff;border-color:var(--acc)}
+  .pill.teal{background:var(--teal);color:#fff;border-color:var(--teal)}
+  .mono{font-family:'JetBrains Mono',monospace}
+  .brand{position:absolute;right:120px;top:40px;display:flex;align-items:center;gap:14px;font-weight:700;font-size:26px;opacity:0}
+  .brand img{width:44px;height:44px;border-radius:11px}
+  #chrome{position:absolute;left:120px;right:120px;bottom:44px;height:6px;display:flex;gap:10px}
+  #chrome i{flex:1;background:#DCD8CC;border-radius:3px;overflow:hidden;position:relative}
+  #chrome i b{position:absolute;inset:0;background:var(--acc);transform-origin:left;transform:scaleX(0)}
+  svg.ic{display:block}
+  /* intro scene 1 */
+  #heroLogo{left:50%;top:300px;width:170px;height:170px;margin-left:-85px;border-radius:40px}
+  #heroName{left:0;right:0;top:500px;text-align:center;font-size:150px;font-weight:700;letter-spacing:-.02em;line-height:1}
+  #heroBy{left:0;right:0;top:700px;text-align:center}
+  #heroTrack{left:0;right:0;top:790px;text-align:center}
+  /* scene 2 */
+  .who{width:330px;height:250px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;font-size:38px;font-weight:600}
+  .bill{width:420px;height:530px;padding:40px;box-sizing:border-box}
+  .bill .row{height:22px;border-radius:11px;background:#E7E3D8;margin:16px 0}
+  .bigline{font-size:60px;font-weight:700;line-height:1.25}
+  .strike{position:absolute;left:-10px;right:-10px;top:52%;height:8px;background:var(--acc);border-radius:4px;transform-origin:left;transform:scaleX(0)}
+  .ex{display:flex;align-items:center;gap:22px;padding:26px 34px;font-size:36px;font-weight:600}
+  /* scene 3 */
+  .step{display:flex;align-items:center;gap:26px;height:96px;padding:0 30px;border-radius:24px;font-size:38px;font-weight:600;border:1.5px solid transparent}
+  .step .n{width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:'JetBrains Mono',monospace;font-size:26px;background:#E4E0D5;color:var(--muted);flex:none}
+  .step.cur{background:var(--panel);border-color:var(--acc);box-shadow:0 10px 26px rgba(201,100,66,.15)}
+  .step.cur .n{background:var(--acc);color:#fff}
+  .step.done .n{background:var(--teal);color:#fff}
+  .phone{width:400px;height:820px;border-radius:58px;background:#1F1E1D;padding:16px;box-sizing:border-box;box-shadow:0 30px 60px rgba(40,30,10,.25)}
+  .phone .scr{width:100%;height:100%;border-radius:44px;overflow:hidden;position:relative;background:#fff}
+  .phone img{position:absolute;left:0;top:0;width:100%;opacity:0}
+  .tag{font-family:'JetBrains Mono',monospace;font-size:24px;color:var(--muted);letter-spacing:.04em}
+  /* scene 4 */
+  .rec{width:30px;height:30px;border-radius:50%;background:#D8453B}
+  /* outro */
+  .chip{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;width:238px;height:210px;font-size:30px;font-weight:600;text-align:center;line-height:1.2}
+  .arrow{width:34px;height:4px;background:var(--acc);border-radius:2px;position:relative;transform-origin:left;transform:scaleX(0)}
+  .arrow:after{content:'';position:absolute;right:-4px;top:-7px;border:9px solid transparent;border-left:12px solid var(--acc);border-right:0}
+  #thanks{left:0;right:0;top:390px;text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:150px;color:var(--ink)}
+</style></head>
+<body><div id="stage">
+  <div id="dots"></div>
+  <div class="brand" id="brand"><img src="img/icon.png"><span>WattWise</span></div>
+
+  <!-- ===== INTRO ===== -->
+  <div class="scene" id="i1">
+    <img class="abs" id="heroLogo" src="img/icon.png">
+    <div class="abs" id="heroName">WattWise</div>
+    <div class="abs" id="heroBy"><span class="pill" id="heroHassan">Hassan</span>&nbsp;&nbsp;<span class="pill acc" id="heroTeam">Ai Geeks</span></div>
+    <div class="abs" id="heroTrack"><span class="pill teal" id="heroTr">Green Economy &amp; Energy · RoboCraft 2.0.0</span></div>
+  </div>
+
+  <div class="scene" id="i2">
+    <div class="title"><small>THE PROBLEM</small>Paying for power nobody uses</div>
+    <div class="abs card who" id="p2home" style="left:120px;top:330px"><svg class="ic" width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="#C96442" stroke-width="1.8" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Homes</div>
+    <div class="abs card who" id="p2co" style="left:480px;top:330px"><svg class="ic" width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="#2F6E68" stroke-width="1.8" stroke-linejoin="round"><path d="M4 21V5l8-2v18M12 21V9l8 2v10M2 21h20M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2"/></svg>Companies</div>
+    <div class="abs card bill" id="p2bill" style="left:120px;top:610px;width:690px;height:300px">
+      <div class="tag">ELECTRICITY BILL · JORDAN</div>
+      <div style="display:flex;align-items:flex-end;gap:26px;height:170px;margin-top:30px">
+        <div id="b1" style="width:90px;background:#DCD8CC;border-radius:12px 12px 0 0"></div>
+        <div id="b2" style="width:90px;background:#DCD8CC;border-radius:12px 12px 0 0"></div>
+        <div id="b3" style="width:90px;background:var(--acc);border-radius:12px 12px 0 0"></div>
+        <div style="font-size:40px;font-weight:700;color:var(--acc);padding-bottom:10px" id="b4">higher than needed</div>
+      </div>
+    </div>
+    <div class="abs" style="left:930px;top:330px;width:870px">
+      <div class="bigline" id="p2a" style="position:relative;display:inline-block;color:var(--muted)">Too many devices?<div class="strike" id="p2s"></div></div>
+      <div class="bigline" id="p2b" style="margin-top:26px">Devices left <span style="color:var(--acc)">ON</span><br>that nobody needs.</div>
+      <div class="card ex" id="p2e1" style="margin-top:60px"><svg class="ic" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#2F6E68" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v20M4.9 6.5l14.2 11M4.9 17.5l14.2-11M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5"/></svg>AC running in an empty room</div>
+      <div class="card ex" id="p2e2" style="margin-top:24px"><svg class="ic" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#C96442" stroke-width="1.8" stroke-linecap="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>A light left on after work hours</div>
+    </div>
+  </div>
+
+  <div class="scene" id="i3">
+    <div class="title"><small>THE SOLUTION</small>WattWise · an AI agent</div>
+    <div class="abs" style="left:120px;top:300px;width:1000px;display:flex;flex-direction:column;gap:16px" id="steps">
+      <div class="step" id="s1"><span class="n">1</span>You give it a <span style="color:var(--acc)">goal</span></div>
+      <div class="step" id="s2"><span class="n">2</span>It watches: 1 meter + sensors</div>
+      <div class="step" id="s3"><span class="n">3</span>It detects waste</div>
+      <div class="step" id="s4"><span class="n">4</span>It asks you first</div>
+      <div class="step" id="s5"><span class="n">5</span>It switches the device off, for real</div>
+      <div class="step" id="s6"><span class="n">6</span>It measures what you saved</div>
+    </div>
+    <div class="abs phone" id="ph" style="left:1360px;top:150px"><div class="scr">
+      <img id="im_bill_goal" src="img/bill.jpg" style="top:-560px">
+      <img id="im_devices" src="img/devices.jpg">
+      <img id="im_home" src="img/home.jpg">
+      <img id="im_safety" src="img/safety.jpg">
+      <img id="im_bill" src="img/bill.jpg">
+    </div></div>
+    <div class="abs tag" id="phTag" style="left:1360px;width:400px;top:990px;text-align:center">THE WATTWISE APP</div>
+  </div>
+
+  <div class="scene" id="i4">
+    <div class="abs" style="left:0;right:0;top:400px;text-align:center">
+      <div style="display:inline-flex;align-items:center;gap:26px;font-size:96px;font-weight:700" id="realT"><span class="rec" id="recDot"></span>Real footage</div>
+      <div style="font-size:44px;color:var(--muted);margin-top:30px" id="realS">The real device · no cuts in the key moments</div>
+    </div>
+  </div>
+
+  <!-- ===== OUTRO ===== -->
+  <div class="scene" id="o1">
+    <div class="title"><small>IN SHORT</small>WattWise · for homes <span style="color:var(--muted)">&amp;</span> companies</div>
+    <div class="abs" style="left:120px;right:120px;top:400px;display:flex;align-items:center;justify-content:space-between" id="chain">
+      <div class="card chip" id="c1"><svg class="ic" width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="#C96442" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="#C96442"/></svg>A goal</div><div class="arrow" id="a1"></div>
+      <div class="card chip" id="c2"><svg class="ic" width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="#2F6E68" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="4.5" cy="18" r="1.5"/></svg>Its own steps</div><div class="arrow" id="a2"></div>
+      <div class="card chip" id="c3"><svg class="ic" width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="#C96442" stroke-width="1.8" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Real tools</div><div class="arrow" id="a3"></div>
+      <div class="card chip" id="c4"><svg class="ic" width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="#2F6E68" stroke-width="1.8" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 18h4"/></svg>Asks you first</div><div class="arrow" id="a4"></div>
+      <div class="card chip" id="c5"><svg class="ic" width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="#C96442" stroke-width="1.8" stroke-linecap="round"><path d="M12 2v10M6.3 6.3a8 8 0 1 0 11.4 0"/></svg>Acts for real</div><div class="arrow" id="a5"></div>
+      <div class="card chip" id="c6"><svg class="ic" width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="#2F6E68" stroke-width="1.8" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Measured savings</div>
+    </div>
+    <div class="abs" style="left:0;right:0;top:720px;text-align:center" id="code"><span class="pill"><svg class="ic" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#1F1E1D" stroke-width="2" stroke-linecap="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>Full code on GitHub · fully documented</span></div>
+  </div>
+  <div class="scene" id="o2">
+    <div class="abs" id="thanks">Thank you</div>
+    <div class="abs" style="left:0;right:0;top:640px;text-align:center" id="tTeam"><span class="pill acc">Ai Geeks</span>&nbsp;&nbsp;<span class="pill">WattWise</span></div>
+    <div class="abs mono" style="left:0;right:0;top:760px;text-align:center;font-size:26px;color:var(--muted)" id="tEv">RoboCraft 2.0.0 · Green Economy &amp; Energy · IEEE RAS Jadara University</div>
+  </div>
+
+  <div id="chrome"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+const P = (t, a, d = .5) => ease(clamp((t - a) / d));
+function fade(el, p, dy = 24, dx = 0) { el.style.opacity = p; el.style.transform = `translate(${(1 - p) * dx}px,${(1 - p) * dy}px)`; }
+function pop(el, t, a) { const p = clamp((t - a) / .45); const s = p <= 0 ? .6 : 1 + Math.sin(p * Math.PI) * .08 * (1 - p) + (1 - ease(p)) * -.4; el.style.opacity = ease(clamp(p * 1.6)); el.style.transform = `scale(${s})`; }
+
+const part = new URLSearchParams(location.search).get('part') || 'intro';
+// Scene windows, in seconds of the voiceover file (voiceover-enhanced.m4a).
+const SCENES = part === 'intro'
+  ? [['i1', 0, 7.1], ['i2', 7.1, 21.75], ['i3', 21.75, 33.3], ['i4', 33.3, 38.2]]
+  : [['o1', 214.9, 229.4], ['o2', 229.4, 233.6]];
+$('chrome').innerHTML = SCENES.map(() => '<i><b></b></i>').join('');
+
+function scene(id, t, a, b) {
+  const el = $(id), pin = P(t, a, .5), pout = 1 - P(t, b - .45, .45);
+  const p = Math.min(pin, pout);
+  el.style.opacity = p;
+  const push = 1 + .015 * clamp((t - a) / (b - a));
+  el.style.transform = `translateX(${(1 - pin) * 90 - (1 - pout) * 90}px) scale(${push})`;
+  return t >= a - .1 && t <= b + .1;
+}
+
+const R = {
+  i1(t) {
+    pop($('heroLogo'), t, .2);
+    fade($('heroName'), P(t, .5, .7), 40);
+    fade($('heroHassan'), P(t, 1.0), 18);
+    pop($('heroTeam'), t, 2.3);
+    fade($('heroTr'), P(t, 5.3), 18);
+  },
+  i2(t) {
+    pop($('p2home'), t, 8.3);
+    pop($('p2co'), t, 8.7);
+    fade($('p2bill'), P(t, 9.6), 30);
+    const g = P(t, 10.0, 1.2);
+    $('b1').style.height = 70 * g + 'px'; $('b2').style.height = 95 * g + 'px'; $('b3').style.height = 165 * g + 'px';
+    fade($('b4'), P(t, 10.6), 10);
+    fade($('p2a'), P(t, 11.9), 20);
+    $('p2s').style.transform = `scaleX(${P(t, 13.9, .5)})`;
+    fade($('p2b'), P(t, 14.6), 20);
+    pop($('p2e1'), t, 18.5);
+    pop($('p2e2'), t, 20.0);
+  },
+  i3(t) {
+    const cue = [22.5, 24.4, 27.4, 28.6, 30.6, 31.9];
+    cue.forEach((c, k) => {
+      const el = $('s' + (k + 1));
+      fade(el, P(t, c, .45), 0, -40);
+      const next = cue[k + 1] ?? 99;
+      el.className = 'step' + (t >= c && t < next ? ' cur' : t >= next ? ' done' : '');
+    });
+    fade($('ph'), P(t, 22.2, .6), 60);
+    fade($('phTag'), P(t, 22.6), 10);
+    // which app page is on the phone, per step
+    const pages = [['im_bill_goal', 22.2], ['im_devices', 24.4], ['im_home', 28.6], ['im_safety', 30.6], ['im_bill', 31.9]];
+    pages.forEach(([id, a], k) => {
+      const b = pages[k + 1] ? pages[k + 1][1] : 99;
+      const p = Math.min(P(t, a, .35), 1 - P(t, b, .35));
+      $(id).style.opacity = k === 0 ? Math.min(1, 1 - P(t, b, .35)) : p;
+    });
+  },
+  i4(t) {
+    fade($('realT'), P(t, 33.6), 30);
+    $('recDot').style.opacity = (Math.floor((t - 33.6) * 1.6) % 2 === 0) ? 1 : .25;
+    fade($('realS'), P(t, 34.4), 20);
+  },
+  o1(t) {
+    const cue = [218.6, 219.8, 221.1, 223.0, 225.6, 226.4];
+    cue.forEach((c, k) => {
+      pop($('c' + (k + 1)), t, c);
+      if (k) $('a' + k).style.transform = `scaleX(${P(t, c - .25, .3)})`;
+    });
+    fade($('code'), P(t, 227.2), 24);
+  },
+  o2(t) {
+    fade($('thanks'), P(t, 229.6, .8), 30);
+    fade($('tTeam'), P(t, 230.3), 20);
+    fade($('tEv'), P(t, 230.8), 14);
+  },
+};
+
+window.render = function (t) {
+  $('dots').style.transform = `translate(${(t * 6) % 36}px,${(t * 3) % 36}px)`;
+  const first = SCENES[0][1];
+  $('brand').style.opacity = part === 'intro' ? P(t, 7.3) : 1 - P(t, 229.2);
+  SCENES.forEach(([id, a, b], k) => {
+    if (scene(id, t, a, b)) R[id](t);
+    $('chrome').children[k].firstChild.style.transform = `scaleX(${clamp((t - a) / (b - a))})`;
+  });
+  $('chrome').style.opacity = part === 'intro' ? 1 - P(t, 37.6) : 1 - P(t, 229.2);
+};
+window.SCENES = SCENES;
+render(part === 'intro' ? 0 : 215);
+</script></body></html>
