@@ -7,11 +7,20 @@
 #define WIFI_SSID "your-wifi-name"
 #define WIFI_PASSWORD "your-wifi-password"
 
-// The laptop that runs the backend, on the same Wi-Fi. Find its IP with "ipconfig" (Windows).
+// Where the backend runs. Pick ONE:
+//   local demo (laptop on the same Wi-Fi, works with no internet): "http://<laptop IP>:8000"
+//     find the IP with "ipconfig" (Windows)
+//   online copy on Render (needs internet):                        "https://wattwise-vysn.onrender.com"
 #define SERVER_URL "http://192.168.1.10:8000"
+
+// Online copy only: the same value as WATTWISE_DEVICE_KEY in the Render settings. Leave "" for local.
+#define DEVICE_KEY ""
 
 // From test 08: true if the relay LED turns on when the pin is LOW.
 #define RELAY_ACTIVE_LOW true
+
+// Demo beep: the buzzer beeps while the PZEM measures this many watts or more. 0 = off.
+#define POWER_BEEP_W 20
 
 // From test 07: the address the I2C scan printed.
 #define LCD_ADDR 0x27

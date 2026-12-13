@@ -6,12 +6,15 @@ Run:  uvicorn backend.main:app --host 0.0.0.0 --port 8000
 import asyncio
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+import hmac
+
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import (actions, agent, alerts, assistant, bill_reader, config, connectivity, db, discovery, plugs, report,
+from backend import (actions, agent, alerts, assistant, bill_reader, config, connectivity, db, discovery, plugs, pump, report,
                      schedules, smartplugs, state, teach)
 from backend.plugs import scan as plug_scan
 
@@ -50,6 +53,28 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="WattWise", lifespan=lifespan)
+
+
+def _key_ok(given: str | None, expected: str) -> bool:
+    return not expected or hmac.compare_digest((given or "").encode(), expected.encode())
+
+
+def _is_real_device_site(site: str) -> bool:
+    return (config.load_sites().get(site) or {}).get("source") == "device"
+
+
+@app.middleware("http")
+async def control_key_guard(request: Request, call_next):
+    """Online copy only: changes to a REAL device site (the lab relays) need the control key."""
+    path = request.url.path
+    if config.CONTROL_KEY and request.method not in ("GET", "HEAD", "OPTIONS"):
+        parts = path.strip("/").split("/")
+        protected = (path == "/api/internet/simulate"
+                     or (len(parts) >= 3 and parts[:2] == ["api", "sites"] and _is_real_device_site(parts[2])))
+        if protected and not _key_ok(request.headers.get("x-control-key"), config.CONTROL_KEY):
+            return JSONResponse({"detail": "هذا الموقع جهاز حقيقي: يلزم مفتاح التحكم. افتح الرابط الذي فيه ?key=..."},
+                                status_code=401)
+    return await call_next(request)
 
 
 def _run(fn, *args, **kwargs):
@@ -92,7 +117,9 @@ class Reading(BaseModel):
     site: str
     source: str = "device"
     meter_ts: float | None = None
-    meter: Meter
+    # None = the device has no working meter yet (e.g. the PZEM is being replaced): room sensors are
+    # still stored, but with no meter data the agent takes no automatic action (fail-safe rule).
+    meter: Meter | None = None
     rooms: list[RoomReading] = []
     circuit: Circuit | None = None
     estop_pressed: bool = False
@@ -130,6 +157,10 @@ class NewDevice(BaseModel):
     room: str
     name: str = Field(default="", max_length=60)
     allow: bool = True
+    # What the agent may do with it: "approval" (suggest switching off, with the human's yes),
+    # "manual" (watch and warn only) or "protected" (never switched, like a fridge).
+    access: str | None = None
+    max_min: int | None = Field(default=None, ge=5, le=60)   # water pump: warn after this many minutes
 
 
 class PlugTarget(BaseModel):
@@ -240,7 +271,9 @@ def post_internet_simulate(body: Offline):
 
 
 @app.post("/api/readings")
-def post_reading(reading: Reading):
+def post_reading(reading: Reading, x_device_key: str | None = Header(default=None)):
+    if _is_real_device_site(reading.site) and not _key_ok(x_device_key, config.DEVICE_KEY):
+        raise HTTPException(401, "wrong or missing device key")
     _run(actions.ingest, reading.model_dump())
     return {"ok": True}
 
@@ -316,6 +349,12 @@ def post_estop(site: str):
     return {"ok": True}
 
 
+@app.post("/api/sites/{site}/estop/release")
+def post_estop_release(site: str):
+    _run(actions.release_estop, site)
+    return {"ok": True}
+
+
 @app.post("/api/sites/{site}/reset")
 def post_reset(site: str):
     _run(actions.reset_demo, site)
@@ -350,7 +389,7 @@ def delete_learn(site: str):
 
 @app.post("/api/sites/{site}/devices")
 def post_device(site: str, body: NewDevice):
-    return _run(actions.add_device, site, body.room, body.name, body.kind, body.allow)
+    return _run(actions.add_device, site, body.room, body.name, body.kind, body.allow, body.access, body.max_min)
 
 
 # ---------- WiFi smart plugs (Shelly, TP-Link Tapo/Kasa, Tuya, Sonoff/Tasmota, simulated) ----------
@@ -518,6 +557,26 @@ def post_heater_suggest(site: str, body: HeaterHint):
 @app.post("/api/sites/{site}/heater/apply")
 def post_heater_apply(site: str, body: HeaterWindows):
     return _run(schedules.apply_heater, site, body.device_id, body.windows)
+
+
+class PumpPlan(BaseModel):
+    days: list[int] = []          # 0 = Sunday ... 6 = Saturday: the days the water arrives
+    part: str = "morning"         # morning / noon / evening: when it usually arrives
+    max_min: int | None = None    # maximum run time per session (minutes)
+    device_id: str | None = None
+
+
+@app.post("/api/sites/{site}/pump/suggest")
+def post_pump_suggest(site: str, body: PumpPlan):
+    """A proposal only (estimated kWh / JD). Nothing is saved until /pump/apply."""
+    return _run(pump.suggest, site, body.days, body.part, body.max_min, body.device_id)
+
+
+@app.post("/api/sites/{site}/pump/apply")
+def post_pump_apply(site: str, body: PumpPlan):
+    if not body.device_id or not body.max_min:
+        raise HTTPException(400, "device_id و max_min مطلوبان.")
+    return _run(pump.apply, site, body.device_id, body.days, body.part, body.max_min)
 
 
 # ---------- web pages ----------

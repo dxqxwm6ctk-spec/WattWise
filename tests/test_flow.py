@@ -27,7 +27,7 @@ def reading(power_w, bedroom_occupied=True, window=False):
             {"room_id": r, "temp_c": 25.0, "light": 1200,
              "occupied": bedroom_occupied if r == "bedroom" else r in ("living", "kids", "kitchen"),
              "window_open": window and r == "bedroom"}
-            for r in ("living", "bedroom", "kids", "kitchen", "bath", "hall")
+            for r in ("living", "bedroom", "kids", "kitchen", "bath", "hall", "roof")
         ],
     }
 
@@ -94,6 +94,16 @@ def test_estop_cancels_and_restores(conn):
     agent.tick(conn, "home")
     agent.tick(conn, "home")
     assert actions.pending_approval(conn, "home") is None
+
+
+def test_estop_release_turns_agent_back_on_without_switching(conn):
+    actions.emergency_stop(conn, "home")
+    before = {d["id"]: d["is_on"] for d in db.devices(conn, "home")}
+    actions.release_estop(conn, "home")
+    assert not actions.flag(conn, "estop", "home")
+    after = {d["id"]: d["is_on"] for d in db.devices(conn, "home")}
+    assert before == after          # releasing the stop switches nothing by itself
+    actions.release_estop(conn, "home")   # a second press does nothing
 
 
 def test_human_cannot_switch_critical_load(conn):
