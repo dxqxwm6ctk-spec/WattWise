@@ -135,12 +135,16 @@ class AnthropicProvider(Provider):
 _provider: Provider | None = None
 _down_until = 0.0          # after a failure, do not wait for the LLM again for a while
 DOWN_BACKOFF_S = 300
+_call_times: list[float] = []   # when we called the model in the last hour (hourly brake)
+_key_check: dict | None = None  # last result of check_key(), cached
+KEY_CHECK_CACHE_S = 600
 
 
 def set_provider(p: Provider | None) -> None:
     """Used by tests (fake provider) and by get_provider()."""
-    global _provider, _down_until
-    _provider, _down_until = p, 0.0
+    global _provider, _down_until, _key_check
+    _provider, _down_until, _key_check = p, 0.0, None
+    _call_times.clear()
 
 
 def get_provider() -> Provider | None:
@@ -161,7 +165,15 @@ def spent_usd(conn) -> float:
     return float(db.get_state(conn, _month_key(), 0.0))
 
 
+def _calls_last_hour(now: float | None = None) -> int:
+    now = time.time() if now is None else now
+    while _call_times and now - _call_times[0] > 3600:
+        _call_times.pop(0)
+    return len(_call_times)
+
+
 def add_spend(conn, result: RunResult) -> float:
+    _call_times.append(time.time())
     cost = (result.input_tokens * config.LLM_PRICE_IN_PER_MTOK
             + result.output_tokens * config.LLM_PRICE_OUT_PER_MTOK) / 1_000_000
     db.set_state(conn, _month_key(), round(spent_usd(conn) + cost, 6))
@@ -185,6 +197,9 @@ def status(conn) -> dict:
                 "reason_ar": "لا يوجد إنترنت. يعمل الوكيل محليًا بالقواعد، والموافقة والإطفاء مستمران."}
     if spent >= budget:
         return {**base, "mode": "rules", "model": p.model, "reason_ar": "نفدت ميزانية الشهر، فعدنا إلى القواعد."}
+    if _calls_last_hour() >= config.LLM_MAX_CALLS_PER_HOUR:
+        return {**base, "mode": "rules", "model": p.model,
+                "reason_ar": "وصلنا حدّ الاستدعاءات في الساعة (حماية للمفتاح). نعمل بالقواعد مؤقتًا."}
     if time.time() < _down_until:
         return {**base, "mode": "rules", "model": p.model, "reason_ar": "لم يردّ النموذج (مشكلة اتصال أو خطأ). نعمل بالقواعد مؤقتًا."}
     return {**base, "mode": "llm", "model": p.model, "reason_ar": "النموذج يخطّط ويشرح، والقواعد والموافقة في الكود."}
@@ -192,6 +207,39 @@ def status(conn) -> dict:
 
 def available(conn) -> bool:
     return status(conn)["mode"] == "llm"
+
+
+def check_key() -> dict:
+    """Is the key set, and does Anthropic accept it? Never returns the key itself.
+
+    Uses the free Models API (no tokens are spent). The answer is cached for
+    10 minutes so nobody can hammer Anthropic through this check.
+    """
+    global _key_check
+    if not config.LLM_API_KEY or config.LLM_PROVIDER != "anthropic":
+        return {"key_set": False, "ok": False,
+                "reason_ar": "لا يوجد مفتاح على السيرفر. أضف ANTHROPIC_API_KEY في Render > Environment."}
+    if _key_check and time.time() - _key_check["checked_ts"] < KEY_CHECK_CACHE_S:
+        return _key_check
+    p = get_provider()
+    if not isinstance(p, AnthropicProvider):
+        return {"key_set": True, "ok": False, "reason_ar": "مكتبة anthropic غير مثبّتة على السيرفر."}
+    a = p._anthropic
+    try:
+        p.client.with_options(timeout=10).models.retrieve(p.model)
+        out = {"ok": True, "reason_ar": f"المفتاح شغّال، والنموذج {p.model} متاح."}
+    except a.AuthenticationError:
+        out = {"ok": False, "reason_ar": "Anthropic رفضت المفتاح. انسخه من جديد من الـ Console وتأكد ما في مسافات."}
+    except a.PermissionDeniedError:
+        out = {"ok": False, "reason_ar": "المفتاح صحيح بس ما عنده صلاحية. تأكد إنه في رصيد بالحساب."}
+    except a.NotFoundError:
+        out = {"ok": False, "reason_ar": f"المفتاح صحيح بس النموذج {p.model} مش متاح لحسابك. غيّر LLM_MODEL."}
+    except a.APIConnectionError:
+        out = {"ok": False, "reason_ar": "السيرفر ما قدر يوصل لـ Anthropic (مشكلة نت). جرّب بعد شوي."}
+    except a.APIError as e:
+        out = {"ok": False, "reason_ar": f"خطأ من Anthropic ({type(e).__name__}). جرّب بعد شوي."}
+    _key_check = {"key_set": True, "model": p.model, "checked_ts": time.time(), **out}
+    return _key_check
 
 
 # ---------------- tools the model can call ----------------
