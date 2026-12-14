@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from backend import (actions, agent, alerts, assistant, bill_reader, chat, config, connectivity, db, discovery, llm, plugs, pump,
                      report,
                      schedules, smartplugs, state, teach)
-from backend import swap
+from backend import backup, swap
 from backend.plugs import scan as plug_scan
 
 
@@ -40,18 +40,32 @@ async def _plug_loop():
         await asyncio.sleep(config.PLUG_POLL_S)
 
 
+async def _backup_loop():
+    """Online copy only: copy changed schedules to the backup database (see backend/backup.py)."""
+    while True:
+        try:
+            await asyncio.to_thread(backup.push_changes)
+        except Exception as exc:  # a backup problem must never crash the server
+            print("schedule backup failed:", exc)
+        await asyncio.sleep(5)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
+    backup.restore()   # Render starts with an empty database: bring the schedules back
     smartplugs.restore_simulated()
     task = asyncio.create_task(_agent_loop())
     plug_task = asyncio.create_task(_plug_loop())
+    backup_task = asyncio.create_task(_backup_loop()) if backup.enabled() else None
     announcer = discovery.Announcer()   # lets the phone app find this laptop on the Wi-Fi
     announcer.start()
     yield
     announcer.stop()
     task.cancel()
     plug_task.cancel()
+    if backup_task:
+        backup_task.cancel()
 
 
 app = FastAPI(title="WattWise", lifespan=lifespan)

@@ -8,8 +8,9 @@
 #   - the service sleeps after about 15 minutes with no visitors and takes
 #     about a minute to wake up on the next visit;
 #   - free services have no persistent disk, so the SQLite database starts
-#     fresh after each restart or redeploy. That is fine here: all data is
-#     synthetic and the simulators refill it within seconds.
+#     fresh after each restart or redeploy. Readings are synthetic and refill
+#     within seconds; the user's schedules are copied to Supabase and come back
+#     on start (backend/backup.py, needs SUPABASE_URL and SUPABASE_KEY).
 services:
   - type: web
     name: wattwise
@@ -31,6 +32,12 @@ services:
       # dashboard; the value itself is NEVER written in this file or the repo.
       # Steps in Arabic: docs/deploy/claude_key_ar.md
       - key: ANTHROPIC_API_KEY
+        sync: false
+      # Keeps the schedules when Render restarts (free plan has no permanent disk).
+      # Both are set in the Render dashboard, never here. Steps: docs/deploy/schedules_backup_ar.md
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
         sync: false
       - key: LLM_MONTHLY_BUDGET_USD
         value: "5"
