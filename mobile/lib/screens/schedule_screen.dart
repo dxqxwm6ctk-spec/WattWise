@@ -37,6 +37,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   List<int> days = [...allDays];
   Map<String, dynamic>? review;
   String formMsg = '';
+  // The review card ("أكّد واحفظ") and the device's saved schedules. They can be below the
+  // bottom of the screen, so after "راجع الجدول" and after saving we scroll them into view.
+  final reviewKey = GlobalKey();
+  final savedKey = GlobalKey();
   // Quick timer: which kind and how many minutes.
   String tMode = 'for_on';
   int tMin = 30;
@@ -137,21 +141,35 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     }
     try {
       final r = await api.previewSchedule(device!, onTime == null ? null : hhmm(onTime!), offTime == null ? null : hhmm(offTime!), days);
+      if (!mounted) return;
       setState(() { review = r; formMsg = ''; });
+      showSoon(reviewKey);
     } catch (e) {
-      setState(() => formMsg = '$e');
+      if (mounted) setState(() => formMsg = '$e');
     }
+  }
+
+  /// Scroll so the widget with this key is on the screen (after the next frame draws it).
+  void showSoon(GlobalKey key, {double alignment = 0.15}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = key.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx, alignment: alignment, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
+      }
+    });
   }
 
   Future<void> confirmSchedule() async {
     final r = review!;
     try {
       await api.addSchedule('${r['device_id']}', r['on_time'] as String?, r['off_time'] as String?, days: days);
+      if (!mounted) return;
       setState(() { resetForm(); formMsg = 'حُفظ الجدول ✓'; });
     } catch (e) {
-      setState(() => formMsg = '$e');
+      if (mounted) setState(() => formMsg = '$e');
     }
     await load(site);
+    if (mounted && formMsg == 'حُفظ الجدول ✓') showSoon(savedKey);   // show it in the list
   }
 
   Future<void> pick(bool isOn) async {
@@ -580,7 +598,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         ]),
       ),
       const SizedBox(height: 14),
-      const SectionTitle('جداوله'),
+      SectionTitle('جداوله', key: savedKey),
       const SizedBox(height: 8),
       if (mine.isEmpty && timers.isEmpty)
         const Padding(padding: EdgeInsets.symmetric(horizontal: 4), child: Text('لا توجد جداول لهذا الجهاز بعد.', style: TextStyle(fontSize: 13, color: WW.sub))),
@@ -665,6 +683,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             WWButton('راجع الجدول', previewSchedule, kind: BtnKind.outline)
           else
             Container(
+              key: reviewKey,
               decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: WW.accent, width: 1.5)),
               clipBehavior: Clip.antiAlias,
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

@@ -120,5 +120,6 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [x] Online copy deployed on Render, connected to GitHub: every push to main redeploys it by itself (no laptop needed)
 - [x] Flutter app uses the Render server by default; the laptop on the Wi-Fi is only the offline fallback
 - [x] Supabase backup of the user's data on the online copy (`backend/backup.py`, table `wattwise_backup` created with RLS); 6 tests with a fake Supabase
+- [x] Phone app schedule: after "راجع الجدول" the review card with "أكّد واحفظ" was below the screen (hidden behind the bottom bar); it now scrolls into view, and after saving the list scrolls into view. Checked in a Flutter web build with Playwright (preview -> confirm -> saved)
 - [ ] Supabase backup live on Render: add `SUPABASE_URL` + `SUPABASE_SECRET_KEY` there, check `/api/health`, restart and see the schedule come back
 - [ ] Supabase keep-alive GitHub Action (daily): add the 2 repo secrets, merge to main, run it once by hand
