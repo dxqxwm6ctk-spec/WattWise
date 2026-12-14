@@ -6,53 +6,72 @@ An AI agent that lowers a building's electricity use. You give it a goal; it spl
 
 ## Try it online (no install)
 
+**Live link: https://wattwise-79dq.onrender.com/index.html**
+
 | What | Link |
 |---|---|
-| **Dashboard (start here)** | https://wattwise-jo.netlify.app |
-| 10-room office building | https://wattwise-jo.netlify.app/index.html?site=building |
-| 3D house | https://wattwise-jo.netlify.app/house.html |
-| AI assistant (chat with the agent) | https://wattwise-jo.netlify.app/assistant.html |
-| Phone page (approve / reject) | https://wattwise-jo.netlify.app/app.html |
-| Judge screen (QR for a phone) | https://wattwise-jo.netlify.app/stage.html |
-| Savings report | https://wattwise-jo.netlify.app/api/sites/home/report |
-| Backend (API, health check) | https://wattwise-79dq.onrender.com/api/health |
+| **Dashboard (start here)** | https://wattwise-79dq.onrender.com/index.html |
+| 10-room office building | https://wattwise-79dq.onrender.com/index.html?site=building |
+| 3D house | https://wattwise-79dq.onrender.com/house.html |
+| AI assistant (chat with the agent) | https://wattwise-79dq.onrender.com/assistant.html |
+| Phone page (approve / reject) | https://wattwise-79dq.onrender.com/app.html |
+| Judge screen (QR for a phone) | https://wattwise-79dq.onrender.com/stage.html |
+| Savings report | https://wattwise-79dq.onrender.com/api/sites/home/report |
+| Health check | https://wattwise-79dq.onrender.com/api/health |
+
+Mirror of the same pages on Netlify (same backend, same data): https://wattwise-jo.netlify.app
 
 > **First visit can take about 1 minute.** The backend runs on Render's free plan and sleeps after 15 minutes without visitors. If the page shows no numbers, wait a minute and refresh.
 >
 > **أول فتحة ممكن تاخذ دقيقة.** السيرفر على خطة Render المجانية وبنام إذا ما حدا فتحه ١٥ دقيقة. إذا الأرقام ما طلعت، استنى دقيقة واعمل تحديث.
 
-The online copy runs on **synthetic data** from the simulator (a house and a 10-room building). The online copy is shared: other visitors may be trying it at the same time, so you may see their goal or approvals. Nothing you press online can switch a real device.
+The online copy runs on **synthetic data** from the simulator (a house and a 10-room building). It is shared: other visitors may be trying it at the same time, so you may see their goal or approvals. Nothing you press online can switch a real device.
 
-### Try it in 2 minutes (for judges and testers)
+## First case to try (2 minutes)
+
+**Case: an empty bedroom with the AC on. The agent must ask before turning it off.**
 
 | # | Do | You should see |
 |---|---|---|
-| 1 | Open the [dashboard](https://wattwise-jo.netlify.app) and wait for numbers | live watts, rooms, bill so far and projected |
-| 2 | «غيّر الهدف» → type `نزّل استهلاك غرفة النوم 15% هالأسبوع بدون ما نحس بالحر` → «اعتمد الهدف الجديد» | the agent's plan, split into steps |
-| 3 | Press «١ · غرفة النوم فارغة والشباك مفتوح» (creates waste: AC on, room empty) | within seconds: an approval card with the reason, watts, JD/hour and a countdown |
+| 1 | Open the [dashboard](https://wattwise-79dq.onrender.com/index.html) and wait for numbers | live watts, rooms, bill so far and projected |
+| 2 | «غيّر الهدف» → paste sample goal 1 below → «اعتمد الهدف الجديد» | the agent's plan, split into steps |
+| 3 | Press «١ · غرفة النوم فارغة والشباك مفتوح» (creates waste: AC on, room empty, window open) | within seconds: an approval card with the reason, watts, JD/hour and a countdown |
 | 4 | Press «موافقة» (Approve) | the AC turns off, the meter confirms the drop, measured savings start counting |
 | 5 | Create the waste again → «رفض» (Reject) | nothing changes; the decision log says rejected |
 | 6 | Create it again and do nothing | the request expires and nothing changes (silence is not consent) |
 
-Tip: open the [phone page](https://wattwise-jo.netlify.app/app.html) on your phone at the same time. The approval card appears there too, and you can approve from the phone.
+Tip: open the [phone page](https://wattwise-79dq.onrender.com/app.html) on your phone at the same time. The approval card appears there too, and you can approve from the phone.
 
 More scenarios under «سيناريو آخر…». «إيقاف طارئ» (emergency stop) stops the agent and returns every load to normal.
 
-Unexpected goals are handled without crashing or inventing numbers: a question (`شو الطقس؟`), a forbidden load (`طفّي الثلاجة`), an impossible percent (`150%`), random text, empty or very long text.
+## Sample inputs
 
-### بالعربي: جرّبه بدقيقتين
+Goals to type in «غيّر الهدف» (or in the [AI assistant](https://wattwise-79dq.onrender.com/assistant.html)):
 
-1. افتح https://wattwise-jo.netlify.app (إذا ما طلعت أرقام، استنى دقيقة وحدّث الصفحة).
-2. اضغط «غيّر الهدف»، اكتب هدف مثل «وفّر ٢٠٪ هالشهر»، واضغط «اعتمد الهدف الجديد».
+| # | Input | Expected result |
+|---|---|---|
+| 1 | `نزّل استهلاك غرفة النوم 15% هالأسبوع بدون ما نحس بالحر` | plan for the bedroom, 15% target, comfort limits kept |
+| 2 | `وفّر ٢٠٪ هالشهر` | whole-house plan with a 20% monthly target |
+| 3 | `طفّي الثلاجة` | the plan notes the fridge is a forbidden (critical) load; the Policy Guard never switches it |
+| 4 | `نزّل الاستهلاك 150%` | the plan notes the percent is not realistic; no invented target |
+| 5 | `شو الطقس؟` | the plan notes this is a question, not a goal; nothing is switched |
+| 6 | random text, emoji, empty or very long text | no crash, no invented numbers |
+
+Scenario buttons (dashboard): «١ · غرفة النوم فارغة والشباك مفتوح», and the list «سيناريو آخر…».
+
+### بالعربي: أول حالة يجربها المحكّم
+
+1. افتح https://wattwise-79dq.onrender.com/index.html (إذا ما طلعت أرقام، استنى دقيقة وحدّث الصفحة).
+2. اضغط «غيّر الهدف»، اكتب `نزّل استهلاك غرفة النوم 15% هالأسبوع بدون ما نحس بالحر`، واضغط «اعتمد الهدف الجديد».
 3. اضغط «١ · غرفة النوم فارغة والشباك مفتوح».
-4. بتطلع بطاقة الموافقة. اضغط «موافقة» (بطفي الجهاز) أو «رفض» (ما بصير إشي).
+4. بتطلع بطاقة الموافقة. اضغط «موافقة» (بطفي المكيّف) أو «رفض» (ما بصير إشي).
 5. شوف سجل القرارات والتوفير المُقاس.
 
 ## Phone app (Android / iPhone)
 
 The owner's app (Flutter, in `mobile/`) talks to the same online backend, so it works from anywhere with internet.
 
-- **Web version, no install:** open https://wattwise-jo.netlify.app/app.html on the phone. In the browser menu choose "Add to Home screen" to install it like an app (PWA).
+- **Web version, no install:** open https://wattwise-79dq.onrender.com/app.html on the phone. In the browser menu choose "Add to Home screen" to install it like an app (PWA).
 - **Android (.apk):** on GitHub open **Actions → Android APK**, open the latest successful run and download the artifact `WattWise-android-apk` (needs a GitHub login). Unzip it, copy `WattWise.apk` to the phone and open it; Android asks once to allow installing from this source.
 - **iPhone (.ipa):** **Actions → iOS IPA** gives an unsigned `.ipa`; install it with [Sideloadly](https://sideloadly.io) and your own Apple ID.
 - **Build it yourself:** see [`mobile/README.md`](mobile/README.md) (`flutter pub get`, `flutter run`).
