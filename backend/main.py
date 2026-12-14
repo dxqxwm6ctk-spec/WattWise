@@ -40,20 +40,24 @@ async def _plug_loop():
         await asyncio.sleep(config.PLUG_POLL_S)
 
 
+def _backup_push() -> int:
+    with db.connect() as conn:
+        return backup.push(conn)
+
+
 async def _backup_loop():
-    """Online copy only: copy changed schedules to the backup database (see backend/backup.py)."""
+    """Online copy only: send changed tables to Supabase every few seconds."""
     while True:
+        await asyncio.sleep(config.BACKUP_INTERVAL_S)
         try:
-            await asyncio.to_thread(backup.push_changes)
-        except Exception as exc:  # a backup problem must never crash the server
-            print("schedule backup failed:", exc)
-        await asyncio.sleep(5)
+            await asyncio.to_thread(_backup_push)
+        except Exception as exc:   # never let the backup stop the server
+            backup.status["last_error"] = f"loop: {exc}"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
-    backup.restore()   # Render starts with an empty database: bring the schedules back
     smartplugs.restore_simulated()
     task = asyncio.create_task(_agent_loop())
     plug_task = asyncio.create_task(_plug_loop())
@@ -66,6 +70,7 @@ async def lifespan(app: FastAPI):
     plug_task.cancel()
     if backup_task:
         backup_task.cancel()
+        await asyncio.to_thread(_backup_push)   # last copy before the host stops us
 
 
 app = FastAPI(title="WattWise", lifespan=lifespan)
@@ -259,7 +264,8 @@ class HeaterWindows(BaseModel):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "app": "wattwise"}
+    return {"ok": True, "app": "wattwise",
+            "backup": {"enabled": backup.enabled(), **backup.status}}
 
 
 @app.get("/api/connect")

@@ -120,3 +120,7 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [x] Optional online copy: `render.yaml` (Render Blueprint) + `scripts/cloud_start.py` (backend on `$PORT` + simulators)
 - [x] Online copy deployed on Render, connected to GitHub: every push to main redeploys it by itself (no laptop needed)
 - [x] Flutter app uses the Render server by default; the laptop on the Wi-Fi is only the offline fallback
+- [x] Supabase backup of the user's data on the online copy (`backend/backup.py`, table `wattwise_backup` created with RLS); 6 tests with a fake Supabase
+- [x] Phone app schedule: after "راجع الجدول" the review card with "أكّد واحفظ" was below the screen (hidden behind the bottom bar); it now scrolls into view, and after saving the list scrolls into view. Checked in a Flutter web build with Playwright (preview -> confirm -> saved)
+- [x] Supabase backup live on Render: keys added, PR #47 merged; verified in the lab on 14.12: lamp turned off, Render restarted, lamp stayed off and the audit log came back (this was the "lamp turns itself back on" bug: Render wiped the SQLite file on restart)
+- [ ] Supabase keep-alive GitHub Action (daily): merged to main; still add the 2 repo secrets (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`) and run it once by hand

@@ -250,6 +250,9 @@ def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
         _migrate(conn)
+        # Online copy: a fresh (empty) database gets the user's data back from Supabase first.
+        from backend import backup
+        backup.restore(conn)
         for site_id, site in config.load_sites().items():
             for room in site["rooms"]:
                 conn.execute("INSERT OR IGNORE INTO rooms (site, id, name) VALUES (?,?,?)",

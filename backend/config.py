@@ -127,6 +127,13 @@ BILL_PHOTO_MAX_BYTES = int(_env_float("BILL_PHOTO_MAX_BYTES", 3_500_000))
 DEVICE_KEY = os.environ.get("WATTWISE_DEVICE_KEY", "")
 CONTROL_KEY = os.environ.get("WATTWISE_CONTROL_KEY", "")
 
+# Durable backup of the user's data in Supabase (online copy only, see backend/backup.py).
+# Empty = no backup (the laptop demo keeps its data in the SQLite file anyway).
+# SUPABASE_SECRET_KEY is the project's SECRET key: set it only in the host's settings, never in the code.
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
+SUPABASE_SECRET_KEY = os.environ.get("SUPABASE_SECRET_KEY", "")
+BACKUP_INTERVAL_S = _env_float("BACKUP_INTERVAL_S", 20)
+
 
 def load_sites() -> dict:
     return json.loads(SITES_FILE.read_text(encoding="utf-8"))["sites"]
