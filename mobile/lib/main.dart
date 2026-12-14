@@ -1,7 +1,8 @@
 // WattWise owner app (Flutter).
 //
 // Simple words, dinars instead of watts, one decision per tap.
-// It polls the backend every second and shows 4 tabs: home, devices, bill, safety.
+// It polls the backend every second and shows 5 tabs: the assistant chat (first page),
+// devices, schedules, bill, safety.
 
 import 'dart:async';
 
@@ -12,9 +13,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'discovery.dart';
 import 'notifications.dart';
+import 'screens/assistant_screen.dart';
 import 'screens/bill_screen.dart';
 import 'screens/devices_screen.dart';
-import 'screens/home_screen.dart';
 import 'screens/safety_screen.dart';
 import 'screens/schedule_screen.dart';
 import 'screens/scan_screen.dart';
@@ -281,19 +282,34 @@ class _RootPageState extends State<RootPage> {
 
   Widget _app(Map<String, dynamic> s, WattWiseApi a) {
     final screens = [
-      HomeScreen(st: s, api: a, run: run, onApprove: a.approve, onReject: a.reject),
+      null, // the assistant chat has its own layout (fixed message box at the bottom)
       DevicesScreen(st: s, api: a, run: run),
       ScheduleScreen(st: s, api: a, run: run),
       BillScreen(st: s, api: a, run: run),
       SafetyScreen(st: s, api: a, run: run, onChangeServer: _askServer, onChangeSite: _changeSite),
     ];
-    final body = ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 20), children: [
-      if (connectionError != null) ...[
-        _ConnectionBanner(onRetry: _refresh),
-        const SizedBox(height: 14),
-      ],
-      screens[tab],
-    ]);
+    final Widget body = tab == 0
+        ? Column(children: [
+            if (connectionError != null)
+              Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: _ConnectionBanner(onRetry: _refresh)),
+            Expanded(
+              child: AssistantScreen(
+                st: s,
+                api: a,
+                run: run,
+                onApprove: a.approve,
+                onReject: a.reject,
+                onOpenBill: () => setState(() => tab = 3),
+              ),
+            ),
+          ])
+        : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 20), children: [
+            if (connectionError != null) ...[
+              _ConnectionBanner(onRetry: _refresh),
+              const SizedBox(height: 14),
+            ],
+            screens[tab]!,
+          ]);
     return Scaffold(
       key: const ValueKey('app'),
       body: SafeArea(
@@ -373,11 +389,11 @@ class _TabBar extends StatelessWidget {
   final bool lab;
   final ValueChanged<int> onTap;
 
-  static const icons = [Icons.home_outlined, Icons.power_outlined, Icons.schedule_rounded, Icons.receipt_long_outlined, Icons.verified_user_outlined];
+  static const icons = [Icons.auto_awesome_outlined, Icons.power_outlined, Icons.schedule_rounded, Icons.receipt_long_outlined, Icons.verified_user_outlined];
 
   @override
   Widget build(BuildContext context) {
-    final labels = [lab ? 'الرئيسية' : 'البيت', 'الأجهزة', 'الجدولة', 'الفاتورة', 'الأمان'];
+    final labels = ['المساعد', 'الأجهزة', 'الجدولة', 'الفاتورة', 'الأمان'];
     return Container(
       decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: WW.line))),
       padding: EdgeInsets.fromLTRB(4, 8, 4, 8 + MediaQuery.of(context).padding.bottom),

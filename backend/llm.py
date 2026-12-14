@@ -428,3 +428,47 @@ def identify_device(provider: Provider, step: dict, context: dict) -> tuple[dict
     return {"label": label, "kind": i.get("kind") if i.get("kind") in IDENTIFY_KINDS else "other",
             "confidence": round(conf, 2), "second_label": str(i.get("second_label") or "").strip()[:40],
             "reason_ar": str(i.get("reason_ar") or "").strip()[:300]}, r
+
+
+# ---------------- job 5: free conversation in the assistant chat ----------------
+# Only for messages the rule-based assistant (backend/chat.py) did not understand.
+# The model can read the same snapshot as the agent, and it answers in text.
+# It cannot switch anything: to act, it suggests a short command that the owner
+# taps, and that command goes through the rules, the Policy Guard and a "yes".
+
+CHAT_SYSTEM = (
+    "You are WattWise, a friendly energy assistant for a home or small lab in Jordan, chatting with its owner "
+    "in a phone app. Answer in simple, warm Arabic (light Jordanian style is fine), 1 to 4 short sentences. "
+    "Use the tools to read real numbers (watts, JOD, temperatures) and never invent numbers. "
+    "Talk only about this building's electricity, devices, bill, comfort and saving energy; "
+    "for anything else, say kindly that you only help with the home's energy. "
+    "You cannot switch devices yourself. If an action would help, put it as a short Arabic command in "
+    "suggestions_ar, written like the owner would type it (for example: أطفئ مكيّف غرفة النوم), and say that "
+    "the owner will be asked to confirm. Critical loads (fridge, fire alarm, medical, emergency light) are never switched. "
+    "Call reply once."
+)
+
+CHAT_FINAL = {
+    "name": "reply",
+    "description": "The answer shown to the owner, and up to 3 short follow-up suggestions or commands.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "text_ar": {"type": "string"},
+            "suggestions_ar": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["text_ar", "suggestions_ar"],
+        "additionalProperties": False,
+    },
+}
+
+
+def chat_reply(provider: Provider, history: list[dict], snapshot: dict) -> tuple[dict | None, RunResult]:
+    """history: the last messages [{"role": "user"/"agent", "text": ...}], newest last."""
+    user = json.dumps({"conversation": history[-10:]}, ensure_ascii=False)
+    r = provider.run(CHAT_SYSTEM, user, SNAPSHOT_TOOLS + [CHAT_FINAL], _snapshot_handler(snapshot), {"reply"})
+    text = str(r.final_input.get("text_ar", "")).strip() if r.final_tool == "reply" else ""
+    if not text:
+        return None, r
+    sugg = [str(x).strip()[:60] for x in r.final_input.get("suggestions_ar", []) if str(x).strip()][:3]
+    return {"text": text[:900], "suggestions": sugg}, r

@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import (actions, agent, alerts, assistant, bill_reader, config, connectivity, db, discovery, plugs, pump, report,
+from backend import (actions, agent, alerts, assistant, bill_reader, chat, config, connectivity, db, discovery, plugs, pump, report,
                      schedules, smartplugs, state, teach)
 from backend import swap
 from backend.plugs import scan as plug_scan
@@ -510,6 +510,34 @@ def post_command_parse(site: str, body: Command):
 def post_command_run(site: str, body: Command):
     """The human confirmed: parse again on the server and run only the allowed items."""
     return _run(assistant.run_command, site, body.text)
+
+
+# The assistant chat (the app's first page). Nothing switches without "confirm".
+
+@app.get("/api/sites/{site}/chat")
+def get_chat(site: str):
+    return _run(chat.history, site)
+
+
+@app.post("/api/sites/{site}/chat")
+def post_chat(site: str, body: ChatText):
+    return _run(chat.say, site, body.text)
+
+
+@app.post("/api/sites/{site}/chat/new")
+def post_chat_new(site: str):
+    return _run(chat.new_chat, site)
+
+
+@app.post("/api/sites/{site}/chat/{msg_id}/confirm")
+def post_chat_confirm(site: str, msg_id: int):
+    """The owner said yes to a plan in the chat: parse again, Policy Guard again, then run."""
+    return _run(chat.confirm, site, msg_id)
+
+
+@app.post("/api/sites/{site}/chat/{msg_id}/cancel")
+def post_chat_cancel(site: str, msg_id: int):
+    return _run(chat.cancel, site, msg_id)
 
 
 @app.get("/api/sites/{site}/why")

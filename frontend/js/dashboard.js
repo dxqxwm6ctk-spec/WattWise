@@ -997,6 +997,8 @@ document.querySelectorAll('.nav [data-open]').forEach(a => a.addEventListener('c
 $('nav-house').href = 'house.html?site=' + WW.site;
 $('nav-stage').href = 'stage.html?site=' + WW.site;
 $('nav-report').href = '/api/sites/' + WW.site + '/report';
+// The assistant chat page opens on the same site.
+document.querySelectorAll('a[href="assistant.html"]').forEach(a => { a.href = 'assistant.html?site=' + WW.site; });
 if ('IntersectionObserver' in window) {
   // Highlight the menu link of the section in the middle of the screen ("الرئيسية" at the top).
   const links = [...document.querySelectorAll('.nav a[href^="#"]')].filter(l => l.getAttribute('href') !== '#top');

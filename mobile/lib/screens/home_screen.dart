@@ -26,7 +26,7 @@ class HomeScreen extends StatelessWidget {
     final showAnomaly = anomaly?['open'] == true && !alerts.any((a) => a['kind'] == 'unknown_device' || a['kind'] == 'anomaly');
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       pending != null
-          ? _ApprovalCard(p: pending, onApprove: () => run(() => onApprove(pending['id'])), onReject: () => run(() => onReject(pending['id'])))
+          ? ApprovalCard(p: pending, onApprove: () => run(() => onApprove(pending['id'])), onReject: () => run(() => onReject(pending['id'])))
           : _StatusCard(st: st),
       if (st['swap'] != null) ...[
         const SizedBox(height: 14),
@@ -37,7 +37,7 @@ class HomeScreen extends StatelessWidget {
         IdentifyCard(f: identify),
       ],
       const SizedBox(height: 14),
-      _SummaryCard(st: st),
+      SummaryCard(st: st),
       if (alerts.isNotEmpty) ...[
         const SizedBox(height: 14),
         SectionTitle('تنبيهات', count: alerts.length),
@@ -48,15 +48,15 @@ class HomeScreen extends StatelessWidget {
       ],
       if (showAnomaly) ...[
         const SizedBox(height: 14),
-        _AnomalyCard(a: anomaly!),
+        AnomalyCard(a: anomaly!),
       ],
     ]);
   }
 }
 
 /// Dark card: the bill so far, the power right now, and the month's projection against the goal.
-class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({required this.st});
+class SummaryCard extends StatelessWidget {
+  const SummaryCard({super.key, required this.st});
   final Map<String, dynamic> st;
 
   @override
@@ -151,8 +151,8 @@ class _Bar extends StatelessWidget {
 }
 
 /// The approval request: dark card, countdown ring, reason, alternative, saving, two big buttons.
-class _ApprovalCard extends StatelessWidget {
-  const _ApprovalCard({required this.p, required this.onApprove, required this.onReject});
+class ApprovalCard extends StatelessWidget {
+  const ApprovalCard({super.key, required this.p, required this.onApprove, required this.onReject});
   final Map<String, dynamic> p;
   final VoidCallback onApprove;
   final VoidCallback onReject;
@@ -331,8 +331,8 @@ class _StatusCard extends StatelessWidget {
 }
 
 /// AI layer 1: the meter reads something the known devices do not explain. Information only.
-class _AnomalyCard extends StatelessWidget {
-  const _AnomalyCard({required this.a});
+class AnomalyCard extends StatelessWidget {
+  const AnomalyCard({super.key, required this.a});
   final Map<String, dynamic> a;
 
   @override
