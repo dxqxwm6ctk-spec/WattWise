@@ -51,6 +51,8 @@ TABLES: dict[str, int | None] = {
 
 REMOTE_TABLE = "wattwise_backup"
 _last_hash: dict[str, str] = {}      # what we pushed last time, per table
+_restore_ready = False
+_restore_failed = False
 status = {"last_push_ts": None, "last_error": None, "restored_tables": 0}
 
 
@@ -110,16 +112,22 @@ def restore(conn) -> int:
     seeding from sites.json. It does nothing if the database already has data,
     so it can never overwrite newer local data.
     """
+    global _restore_failed, _restore_ready
     if not enabled():
         return 0
     if conn.execute("SELECT COUNT(*) FROM devices").fetchone()[0] > 0:
+        if not _restore_failed:
+            _restore_ready = True
         return 0
     try:
         saved = _download()
     except Exception as exc:     # no internet / Supabase asleep: start fresh, as before
+        _restore_failed = True
         status["last_error"] = f"restore: {exc}"
         log.warning("Backup restore failed, starting with an empty database: %s", exc)
         return 0
+    _restore_ready = True
+    _restore_failed = False
     count = 0
     for item in saved:
         table, rows = item.get("table_name"), item.get("rows") or []
@@ -141,7 +149,7 @@ def restore(conn) -> int:
 
 def push(conn, force: bool = False) -> int:
     """Send every table that changed since the last push. Returns how many were sent."""
-    if not enabled():
+    if not enabled() or not _restore_ready:
         return 0
     items, hashes = [], {}
     for table, keep in TABLES.items():
@@ -167,5 +175,8 @@ def push(conn, force: bool = False) -> int:
 
 
 def reset_for_tests() -> None:
+    global _restore_failed, _restore_ready
     _last_hash.clear()
+    _restore_ready = False
+    _restore_failed = False
     status.update(last_push_ts=None, last_error=None, restored_tables=0)

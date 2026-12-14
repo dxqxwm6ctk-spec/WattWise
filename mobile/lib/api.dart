@@ -49,15 +49,20 @@ class WattWiseApi {
     return _decode(res);
   }
 
+  // Changes get more time than reads: the free online server can be slow to answer,
+  // and giving up too early made a saved schedule look like it failed.
+  static const _writeTimeout = Duration(seconds: 15);
+
   Future<Map<String, dynamic>> post(String path, [Map<String, dynamic>? body]) async {
     final res = await http
         .post(_uri(path), headers: _json, body: jsonEncode(body ?? {}))
-        .timeout(const Duration(seconds: 4));
+        .timeout(_writeTimeout);
     return _decode(res);
   }
 
   Future<void> delete(String path) async {
-    await http.delete(_uri(path), headers: _json).timeout(const Duration(seconds: 4));
+    final res = await http.delete(_uri(path), headers: _json).timeout(_writeTimeout);
+    _decode(res); // show the server's reason (for example a missing control key) instead of failing silently
   }
 
   // --- actions (each one goes through the Policy Guard on the server) ---

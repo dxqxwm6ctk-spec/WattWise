@@ -22,4 +22,7 @@ def test_connect_info_and_qr():
         assert qr.status_code == 200
         assert qr.headers["content-type"].startswith("image/svg+xml")
         assert "<svg" in qr.text
-        assert client.get("/api/health").json() == {"ok": True, "app": "wattwise"}
+        health = client.get("/api/health").json()
+        assert health["ok"] is True
+        assert health["app"] == "wattwise"
+        assert health["backup"]["enabled"] is False

@@ -14,9 +14,11 @@ from backend import backup, config, db, schedules
 def cloud(tmp_path, monkeypatch):
     """Backup turned on, with a fake Supabase that keeps rows in memory."""
     store: dict[str, list] = {}
-    calls = {"upload": 0, "fail": False}
+    calls = {"upload": 0, "fail": False, "download_fail": False}
 
     def fake_download():
+        if calls["download_fail"]:
+            raise urllib.error.URLError("no internet")
         return [{"table_name": t, "rows": rows} for t, rows in store.items()]
 
     def fake_upload(items):
@@ -87,6 +89,22 @@ def test_failed_push_is_retried(cloud):
         assert backup.status["last_error"]
         calls["fail"] = False
         assert backup.push(conn) > 0           # sent again once Supabase answers
+
+
+def test_failed_restore_never_overwrites_the_remote_backup(cloud, tmp_path, monkeypatch):
+    store, calls = cloud
+    with db.connect() as conn:
+        schedules.add_schedule(conn, "home", "tv", "18:00", "22:00")
+        backup.push(conn)
+    saved = store["schedules"]
+
+    calls["download_fail"] = True
+    restart(tmp_path, monkeypatch)
+    db.init_db()
+    with db.connect() as conn:
+        assert backup.push(conn) == 0
+    assert store["schedules"] == saved
+    assert calls["upload"] == 1
 
 
 def test_restore_never_overwrites_a_database_that_has_data(cloud, tmp_path, monkeypatch):
