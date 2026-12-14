@@ -4,7 +4,64 @@
 
 An AI agent that lowers a building's electricity use. You give it a goal; it splits it into steps, reads one power meter and room sensors, detects waste, asks a human to approve, switches the load, and verifies the saving with the meter. Built by team **AI Geeks** for RoboCraft 2.0.0, track 02 (Green Economy & Energy).
 
-## Run it
+## Try it online (no install)
+
+| What | Link |
+|---|---|
+| **Dashboard (start here)** | https://wattwise-jo.netlify.app |
+| 10-room office building | https://wattwise-jo.netlify.app/index.html?site=building |
+| 3D house | https://wattwise-jo.netlify.app/house.html |
+| AI assistant (chat with the agent) | https://wattwise-jo.netlify.app/assistant.html |
+| Phone page (approve / reject) | https://wattwise-jo.netlify.app/app.html |
+| Judge screen (QR for a phone) | https://wattwise-jo.netlify.app/stage.html |
+| Savings report | https://wattwise-jo.netlify.app/api/sites/home/report |
+| Backend (API, health check) | https://wattwise-79dq.onrender.com/api/health |
+
+> **First visit can take about 1 minute.** The backend runs on Render's free plan and sleeps after 15 minutes without visitors. If the page shows no numbers, wait a minute and refresh.
+>
+> **أول فتحة ممكن تاخذ دقيقة.** السيرفر على خطة Render المجانية وبنام إذا ما حدا فتحه ١٥ دقيقة. إذا الأرقام ما طلعت، استنى دقيقة واعمل تحديث.
+
+The online copy runs on **synthetic data** from the simulator (a house and a 10-room building). The online copy is shared: other visitors may be trying it at the same time, so you may see their goal or approvals. Nothing you press online can switch a real device.
+
+### Try it in 2 minutes (for judges and testers)
+
+| # | Do | You should see |
+|---|---|---|
+| 1 | Open the [dashboard](https://wattwise-jo.netlify.app) and wait for numbers | live watts, rooms, bill so far and projected |
+| 2 | «غيّر الهدف» → type `نزّل استهلاك غرفة النوم 15% هالأسبوع بدون ما نحس بالحر` → «اعتمد الهدف الجديد» | the agent's plan, split into steps |
+| 3 | Press «١ · غرفة النوم فارغة والشباك مفتوح» (creates waste: AC on, room empty) | within seconds: an approval card with the reason, watts, JD/hour and a countdown |
+| 4 | Press «موافقة» (Approve) | the AC turns off, the meter confirms the drop, measured savings start counting |
+| 5 | Create the waste again → «رفض» (Reject) | nothing changes; the decision log says rejected |
+| 6 | Create it again and do nothing | the request expires and nothing changes (silence is not consent) |
+
+Tip: open the [phone page](https://wattwise-jo.netlify.app/app.html) on your phone at the same time. The approval card appears there too, and you can approve from the phone.
+
+More scenarios under «سيناريو آخر…». «إيقاف طارئ» (emergency stop) stops the agent and returns every load to normal.
+
+Unexpected goals are handled without crashing or inventing numbers: a question (`شو الطقس؟`), a forbidden load (`طفّي الثلاجة`), an impossible percent (`150%`), random text, empty or very long text.
+
+### بالعربي: جرّبه بدقيقتين
+
+1. افتح https://wattwise-jo.netlify.app (إذا ما طلعت أرقام، استنى دقيقة وحدّث الصفحة).
+2. اضغط «غيّر الهدف»، اكتب هدف مثل «وفّر ٢٠٪ هالشهر»، واضغط «اعتمد الهدف الجديد».
+3. اضغط «١ · غرفة النوم فارغة والشباك مفتوح».
+4. بتطلع بطاقة الموافقة. اضغط «موافقة» (بطفي الجهاز) أو «رفض» (ما بصير إشي).
+5. شوف سجل القرارات والتوفير المُقاس.
+
+## Phone app (Android / iPhone)
+
+The owner's app (Flutter, in `mobile/`) talks to the same online backend, so it works from anywhere with internet.
+
+- **Web version, no install:** open https://wattwise-jo.netlify.app/app.html on the phone. In the browser menu choose "Add to Home screen" to install it like an app (PWA).
+- **Android (.apk):** on GitHub open **Actions → Android APK**, open the latest successful run and download the artifact `WattWise-android-apk` (needs a GitHub login). Unzip it, copy `WattWise.apk` to the phone and open it; Android asks once to allow installing from this source.
+- **iPhone (.ipa):** **Actions → iOS IPA** gives an unsigned `.ipa`; install it with [Sideloadly](https://sideloadly.io) and your own Apple ID.
+- **Build it yourself:** see [`mobile/README.md`](mobile/README.md) (`flutter pub get`, `flutter run`).
+
+Both app builds open on the `lab` site (the real ESP32 room) by default. To see live simulated data, open the «الأمان» (Safety) tab and pick «البيت (محاكاة)».
+
+## Run it on your laptop (offline, for the on-stage demo)
+
+The live demo at the competition runs locally, with **no internet**: the laptop runs the backend, and phones connect over the local Wi-Fi or a hotspot.
 
 Needs Python 3.11+. No internet, API key or hardware needed: a simulator sends synthetic readings through the same API as the ESP32.
 
@@ -26,22 +83,7 @@ python scripts/run_demo.py --fresh
 | Phone page (same Wi-Fi) | http://&lt;laptop IP&gt;:8000/app.html |
 | Savings report | http://127.0.0.1:8000/api/sites/home/report |
 
-Port busy: `python scripts/run_demo.py --fresh --port 8010`. Stop: `Ctrl+C`.
-
-## Try it (3 minutes)
-
-| # | Do | You should see |
-|---|---|---|
-| 1 | Wait about a minute | live watts, rooms, bill so far and projected |
-| 2 | «غيّر الهدف» → type `نزّل استهلاك غرفة النوم 15% هالأسبوع بدون ما نحس بالحر` → «اعتمد الهدف الجديد» | the agent's plan in steps |
-| 3 | Press «١ · غرفة النوم فارغة والشباك مفتوح» | within seconds: an approval card with the reason, watts, JD/hour and a countdown |
-| 4 | «موافقة» | the AC turns off, the meter confirms the drop, measured savings start counting |
-| 5 | Create the waste again → «رفض» | nothing changes; the log says rejected |
-| 6 | Create it again and wait | the request expires and nothing changes |
-
-More scenarios under «سيناريو آخر…». «إيقاف طارئ» stops the agent and returns every load to normal.
-
-Unexpected goals are handled without crashing or inventing numbers: a question (`شو الطقس؟`), a forbidden load (`طفّي الثلاجة`), an impossible percent (`150%`), random text, empty or very long text.
+Port busy: `python scripts/run_demo.py --fresh --port 8010`. Stop: `Ctrl+C`. The "try it" steps above work the same way locally.
 
 ## Tests
 
@@ -67,14 +109,6 @@ ESP32 + PIR, DHT11, LDR, buttons, buzzer, LCD, 2-channel relay, PZEM-004T meter.
 - Savings are counted only after the meter confirms a drop. The 15% is a target, not a result.
 - Tariff tiers in `config/tariff.json` must still be checked against a real, anonymized bill. CO2 factor 0.516 kg/kWh (IFI / UNFCCC, see `docs/data_sources.md`).
 - AI coding assistants helped write this code; every part is documented in `docs/explain/` so the team can explain it.
-
-## طريقة التجربة بالعربي
-
-1. شغّل `python scripts/run_demo.py --fresh` وافتح لوحة التحكم.
-2. اضغط «غيّر الهدف»، اكتب هدف مثل «وفّر ٢٠٪ هالشهر»، واضغط «اعتمد الهدف الجديد».
-3. اضغط «١ · غرفة النوم فارغة والشباك مفتوح».
-4. بتطلع بطاقة الموافقة. اضغط «موافقة» أو «رفض».
-5. شوف سجل القرارات والتوفير المُقاس.
 
 ## Layout
 
