@@ -156,41 +156,73 @@ def parse_command(conn, site: str, text: str) -> dict:
     run_for = minutes is not None and bool(re.search(r"لمده|لمدة", t))
     items = []
     for d in targets[:8]:
-        item = {"device_id": d["id"], "ok": True, "why": ""}
         if sched:
-            item.update(action="schedule", on_time=sched[0], off_time=sched[1],
-                        label=f"جدول {d['name']}: تشغيل {sched[0]} · إطفاء {sched[1]}")
-            decision = policy.check_schedule(d, *sched)
+            items.append(plan_item(conn, site, d, "schedule", on_time=sched[0], off_time=sched[1]))
         elif minutes is not None:
             turn_on = on and not off
-            if run_for:
-                item.update(action="run_for", minutes=minutes,
-                            label=f"تشغيل {d['name']} لمدة {schedules.fmt_minutes(minutes)}")
-            else:
-                item.update(action="timer", minutes=minutes, turn_on=turn_on,
-                            label=f"{'تشغيل' if turn_on else 'إطفاء'} {d['name']} بعد {schedules.fmt_minutes(minutes)}")
-            decision = policy.check_timer(d, minutes)
+            items.append(plan_item(conn, site, d, "run_for" if run_for else "timer", minutes=minutes, turn_on=turn_on))
         else:
-            turn_on = on and not off
-            item.update(action="on" if turn_on else "off", label=f"{'تشغيل' if turn_on else 'إطفاء'} {d['name']}")
-            decision = policy.check_switch(d, turn_on, policy.HUMAN, None, plug=db.plug(conn, site, d["id"]))
-            if decision.allowed and d["sensitive"] and not turn_on:
-                decision = policy.Decision(False, "sensitive_device",
-                                           f"إطفاء {d['name']} يقطع تطبيق الموافقة. أطفئه من صفحة الأجهزة بتأكيد إضافي.")
-            elif decision.allowed and bool(d["is_on"]) == turn_on:
-                decision = policy.Decision(False, "no_change", "يعمل بالفعل." if turn_on else "مطفأ بالفعل.")
-        if not decision.allowed:
-            item["ok"], item["why"] = False, decision.reason_ar
-        items.append(item)
+            items.append(plan_item(conn, site, d, "on" if (on and not off) else "off"))
     reply = "فهمت أمرك. أكّد قبل التنفيذ:" if any(i["ok"] for i in items) else "لا يمكنني تنفيذ شيء من هذا الأمر:"
     return {"reply": reply, "clarify": None, "items": items, "by": "rules"}
 
 
-def run_command(conn, site: str, text: str) -> dict:
-    """The human pressed "yes": parse the SAME text again on the server and run the allowed items."""
-    parsed = parse_command(conn, site, text)
+ACTIONS = ("on", "off", "timer", "run_for", "schedule")
+
+
+def plan_item(conn, site: str, d: dict, action: str, minutes: int | None = None, turn_on: bool | None = None,
+              on_time: str | None = None, off_time: str | None = None) -> dict:
+    """One action on one device, checked by the Policy Guard now. Switches nothing.
+
+    action: on / off / timer (switch after N minutes) / run_for (on now, off after N minutes)
+            / schedule (daily on_time..off_time). The same check runs again before it is executed.
+    """
+    item = {"device_id": d["id"], "action": action, "ok": True, "why": ""}
+    if action not in ACTIONS:
+        return {**item, "ok": False, "label": d["name"], "why": "إجراء غير معروف."}
+    if action == "schedule":
+        on_time, off_time = schedules.normalize_time(on_time), schedules.normalize_time(off_time)
+        item.update(on_time=on_time, off_time=off_time,
+                    label=f"جدول {d['name']}: تشغيل {on_time or '—'} · إطفاء {off_time or '—'}")
+        decision = policy.check_schedule(d, on_time, off_time) if (on_time or off_time) else \
+            policy.Decision(False, "bad_time", "اكتب وقت تشغيل أو إطفاء.")
+    elif action in ("timer", "run_for"):
+        minutes = int(minutes or 0)
+        if action == "run_for":
+            item.update(minutes=minutes, label=f"تشغيل {d['name']} لمدة {schedules.fmt_minutes(max(1, minutes))}")
+        else:
+            turn_on = bool(turn_on)
+            item.update(minutes=minutes, turn_on=turn_on,
+                        label=f"{'تشغيل' if turn_on else 'إطفاء'} {d['name']} بعد {schedules.fmt_minutes(max(1, minutes))}")
+        decision = policy.check_timer(d, minutes) if 1 <= minutes <= 720 else \
+            policy.Decision(False, "bad_minutes", "المدة لازم تكون بين دقيقة و١٢ ساعة.")
+    else:
+        turn_on = action == "on"
+        item["label"] = f"{'تشغيل' if turn_on else 'إطفاء'} {d['name']}"
+        decision = policy.check_switch(d, turn_on, policy.HUMAN, None, plug=db.plug(conn, site, d["id"]))
+        if decision.allowed and d["sensitive"] and not turn_on:
+            decision = policy.Decision(False, "sensitive_device",
+                                       f"إطفاء {d['name']} يقطع تطبيق الموافقة. أطفئه من صفحة الأجهزة بتأكيد إضافي.")
+        elif decision.allowed and bool(d["is_on"]) == turn_on:
+            decision = policy.Decision(False, "no_change", "يعمل بالفعل." if turn_on else "مطفأ بالفعل.")
+    if not decision.allowed:
+        item["ok"], item["why"] = False, decision.reason_ar
+    return item
+
+
+def recheck(conn, site: str, item: dict) -> dict:
+    """The same item again, checked against the device as it is NOW (just before running it)."""
+    d = db.device(conn, site, item.get("device_id", ""))
+    if not d:
+        return {**item, "ok": False, "why": "الجهاز غير موجود."}
+    return plan_item(conn, site, d, item.get("action", ""), item.get("minutes"), item.get("turn_on"),
+                     item.get("on_time"), item.get("off_time"))
+
+
+def run_items(conn, site: str, items: list[dict]) -> list[str]:
+    """Run items the owner confirmed. Each one must still pass the Policy Guard. Returns the labels done."""
     done = []
-    for i in parsed["items"]:
+    for i in items:
         if not i["ok"]:
             continue
         try:
@@ -205,6 +237,13 @@ def run_command(conn, site: str, text: str) -> dict:
             done.append(i["label"])
         except ActionError as e:
             i["ok"], i["why"] = False, str(e)
+    return done
+
+
+def run_command(conn, site: str, text: str) -> dict:
+    """The human pressed "yes": parse the SAME text again on the server and run the allowed items."""
+    parsed = parse_command(conn, site, text)
+    done = run_items(conn, site, parsed["items"])
     if done:
         db.audit(conn, site, "MANUAL", "human", "voice_command",
                  f"أمر نصّي: «{text.strip()[:70]}» ← {'، '.join(done)}. أكّده المستخدم، ووافق حارس السياسات.")

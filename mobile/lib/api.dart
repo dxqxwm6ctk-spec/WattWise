@@ -121,7 +121,7 @@ class WattWiseApi {
   Future<Map<String, dynamic>> chatSay(String text) async {
     final res = await http
         .post(_uri('/chat'), headers: _json, body: jsonEncode({'text': text}))
-        .timeout(const Duration(seconds: 45));
+        .timeout(const Duration(seconds: 90));
     return _decode(res);
   }
 

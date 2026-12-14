@@ -163,7 +163,8 @@ function renderMsgs() {
   let html;
   if (!msgs.length && !thinking) {
     html = `<div class="hello"><div class="orb">${SPARK}</div><h1>أهلًا، شو بدك نعمل اليوم؟</h1>
-      <p>اسألني أو أعطيني أمر. ما بطفّي إشي بدون موافقتك.</p></div>
+      <p>اسألني أو أعطيني أمر. ما بطفّي إشي بدون موافقتك.</p>
+      <p><span class="tag" style="${chat.brain === 'llm' ? '' : 'background:var(--neutral);color:var(--body)'}">${chat.brain === 'llm' ? 'يعمل بـ Claude' : 'بدون Claude الآن: أسئلة وأوامر معروفة'}</span></p></div>
       <div class="sugs">${(chat.starters || []).map(s => `<button class="sug" data-act="say" data-text="${esc(s.text)}">
         <span class="ic"><svg viewBox="0 0 24 24">${ICONS[s.icon] || ICONS.bolt}</svg></span><b>${esc(s.title)}</b><small>${esc(s.sub)}</small></button>`).join('')}</div>`;
   } else {

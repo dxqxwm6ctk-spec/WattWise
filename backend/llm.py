@@ -478,45 +478,97 @@ def identify_device(provider: Provider, step: dict, context: dict) -> tuple[dict
             "reason_ar": str(i.get("reason_ar") or "").strip()[:300]}, r
 
 
-# ---------------- job 5: free conversation in the assistant chat ----------------
-# Only for messages the rule-based assistant (backend/chat.py) did not understand.
-# The model can read the same snapshot as the agent, and it answers in text.
-# It cannot switch anything: to act, it suggests a short command that the owner
-# taps, and that command goes through the rules, the Policy Guard and a "yes".
+# ---------------- job 5: the assistant chat (the app's first page) ----------------
+# Claude answers every message of the owner, as an agent with tools:
+#   - read tools: the home now, the bill, savings, schedules, alerts, weather, forecast;
+#   - propose_actions: switch / timer / schedule devices. This only PREPARES a plan:
+#     every item is checked by the Policy Guard, shown with "لا / نعم، نفّذ", and runs
+#     only after the owner presses "نعم" (checked again then). The model can never run it;
+#   - set_goal: the owner's energy goal (changes no device);
+#   - show_report: adds the report links to the answer.
+# Handlers live in backend/chat.py (they need the database).
 
 CHAT_SYSTEM = (
-    "You are WattWise, a friendly energy assistant for a home or small lab in Jordan, chatting with its owner "
-    "in a phone app. Answer in simple, warm Arabic (light Jordanian style is fine), 1 to 4 short sentences. "
-    "Use the tools to read real numbers (watts, JOD, temperatures) and never invent numbers. "
-    "Talk only about this building's electricity, devices, bill, comfort and saving energy; "
-    "for anything else, say kindly that you only help with the home's energy. "
-    "You cannot switch devices yourself. If an action would help, put it as a short Arabic command in "
-    "suggestions_ar, written like the owner would type it (for example: أطفئ مكيّف غرفة النوم), and say that "
-    "the owner will be asked to confirm. Critical loads (fridge, fire alarm, medical, emergency light) are never switched. "
-    "Call reply once."
+    "You are WattWise, an energy agent for one home, office building or lab in Jordan, chatting with its owner in a "
+    "phone app and a website. Write in warm, simple Jordanian Arabic, short (1 to 5 sentences), plain text with no "
+    "markdown, no bullet symbols and no emojis. "
+    "Always read real numbers with the tools before you talk about consumption, devices, the bill or savings; never "
+    "invent or estimate numbers that no tool gave you. Savings count only when the meter measured them (read_savings). "
+    "To switch a device on or off, set a timer or a daily schedule, call propose_actions. That only prepares a plan: "
+    "the owner sees it with buttons and nothing happens until they press yes, so never say it is done; say you prepared "
+    "it and they should confirm. If the Policy Guard refuses an item, explain the reason it gave. Critical loads "
+    "(fridge, fire alarm, medical devices, emergency light) are never switched. If the owner asks to turn something off "
+    "that is already off, say so instead of proposing it. "
+    "If an approval request from the agent is waiting, tell the owner to answer it with the buttons on its card. "
+    "You may call set_goal when the owner states an energy or bill goal. Use show_report when they ask for a report. "
+    "The conversation may refer to earlier messages (for example: turn it off) - use the history to know which device. "
+    "Only help with this building's electricity, devices, comfort and bill; for anything else say kindly that you only "
+    "help with energy here. Say when data is simulated (data_source=simulator) if it matters. "
+    "Finish every turn by calling reply once, with up to 3 short follow-up suggestions written as the owner would type them."
 )
 
-CHAT_FINAL = {
-    "name": "reply",
-    "description": "The answer shown to the owner, and up to 3 short follow-up suggestions or commands.",
-    "input_schema": {
+
+def chat_tools(device_ids: list[str]) -> list[dict]:
+    empty = {"type": "object", "properties": {}, "required": [], "additionalProperties": False}
+    item = {
         "type": "object",
         "properties": {
-            "text_ar": {"type": "string"},
-            "suggestions_ar": {"type": "array", "items": {"type": "string"}},
+            "device_id": {"type": "string", "enum": device_ids or [""]},
+            "action": {"type": "string", "enum": ["on", "off", "timer", "run_for", "schedule"],
+                       "description": "on/off now; timer = switch after N minutes (turn_on says which way); "
+                                      "run_for = on now and off after N minutes; schedule = every day on_time..off_time"},
+            "minutes": {"type": ["integer", "null"], "description": "for timer and run_for, 1 to 720"},
+            "turn_on": {"type": ["boolean", "null"], "description": "for timer: true = switch on, false = switch off"},
+            "on_time": {"type": ["string", "null"], "description": "for schedule, HH:MM 24h, or null"},
+            "off_time": {"type": ["string", "null"], "description": "for schedule, HH:MM 24h, or null"},
         },
-        "required": ["text_ar", "suggestions_ar"],
+        "required": ["device_id", "action", "minutes", "turn_on", "on_time", "off_time"],
         "additionalProperties": False,
-    },
-}
+    }
+    return [
+        {"name": "read_home", "description": "Now: meter power, data source, every room (occupied, temperature, window) and "
+                                             "every device (id, name, room, on/off, watts, protected, allowed, in an empty room).",
+         "input_schema": empty},
+        {"name": "read_bill", "description": "This month: bill so far and projected (JOD), kWh, tariff tier and price, "
+                                             "where the money goes by category, the goal, and the measured causes.",
+         "input_schema": empty},
+        {"name": "read_savings", "description": "Measured savings (JOD, kWh, CO2) in total and today, from verified actions only.",
+         "input_schema": empty},
+        {"name": "read_schedules", "description": "Daily schedules and running timers.", "input_schema": empty},
+        {"name": "read_alerts", "description": "Open warnings, the approval request waiting for the owner (if any) and the last answered one.",
+         "input_schema": empty},
+        {"name": "get_weather", "description": "Outdoor temperature and solar radiation now (Open-Meteo). available=false when offline.",
+         "input_schema": empty},
+        {"name": "forecast_load", "description": "Expected watts for this hour and the next 5, with kWh and JOD.",
+         "input_schema": empty},
+        {"name": "propose_actions",
+         "description": "Prepare a plan of device actions for the owner to confirm with a yes button. Runs NOTHING by itself. "
+                        "Returns each item with ok=false and the reason when the Policy Guard refuses it.",
+         "input_schema": {"type": "object", "properties": {"items": {"type": "array", "items": item}},
+                          "required": ["items"], "additionalProperties": False}},
+        {"name": "set_goal", "description": "Save the owner's energy goal for this month (changes no device).",
+         "input_schema": {"type": "object",
+                          "properties": {"text_ar": {"type": "string"},
+                                         "bill_target_jd": {"type": ["number", "null"]}},
+                          "required": ["text_ar", "bill_target_jd"], "additionalProperties": False}},
+        {"name": "show_report", "description": "Attach links to the savings report to your answer.", "input_schema": empty},
+        {"name": "reply", "description": "Your answer to the owner, and up to 3 short follow-up suggestions.",
+         "input_schema": {"type": "object",
+                          "properties": {"text_ar": {"type": "string"},
+                                         "suggestions_ar": {"type": "array", "items": {"type": "string"}}},
+                          "required": ["text_ar", "suggestions_ar"], "additionalProperties": False}},
+    ]
 
 
-def chat_reply(provider: Provider, history: list[dict], snapshot: dict) -> tuple[dict | None, RunResult]:
-    """history: the last messages [{"role": "user"/"agent", "text": ...}], newest last."""
-    user = json.dumps({"conversation": history[-10:]}, ensure_ascii=False)
-    r = provider.run(CHAT_SYSTEM, user, SNAPSHOT_TOOLS + [CHAT_FINAL], _snapshot_handler(snapshot), {"reply"})
-    text = str(r.final_input.get("text_ar", "")).strip() if r.final_tool == "reply" else ""
+def chat_agent(provider: Provider, context: dict, device_ids: list[str], call_tool) -> tuple[dict | None, RunResult]:
+    """One turn of the chat. context: the conversation so far and the time. Returns {"text", "suggestions"}."""
+    user = json.dumps(context, ensure_ascii=False)
+    r = provider.run(CHAT_SYSTEM, user, chat_tools(device_ids), call_tool, {"reply"})
+    if r.final_tool == "reply":
+        text = str(r.final_input.get("text_ar", "")).strip()
+        sugg = [str(x).strip()[:60] for x in r.final_input.get("suggestions_ar", []) if str(x).strip()][:3]
+    else:
+        text, sugg = (r.text or "").strip(), []
     if not text:
         return None, r
-    sugg = [str(x).strip()[:60] for x in r.final_input.get("suggestions_ar", []) if str(x).strip()][:3]
-    return {"text": text[:900], "suggestions": sugg}, r
+    return {"text": text[:1200], "suggestions": sugg}, r
