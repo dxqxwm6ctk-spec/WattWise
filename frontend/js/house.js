@@ -11,7 +11,7 @@
  * Works offline: no internet, no external library. Served by our own backend.
  */
 
-import { createHouse } from './house3d.js?v=4';
+import { createHouse } from './house3d.js?v=5';
 import { renderPlan } from './house2d.js?v=8';
 
 const { esc, fmt } = WW;
@@ -24,6 +24,7 @@ let pinEls = [];                     // [key, element] HTML labels glued to 3D p
 const ui = {
   // 3D, top-down, or the flat plan; ?view=plan in the link wins, then the user's last choice.
   view: ['iso', 'top', 'plan'].includes(new URLSearchParams(location.search).get('view')) ? new URLSearchParams(location.search).get('view') : localGet('ww-house-view3') || 'iso',
+  sky: ['night', 'day', 'auto'].includes(localGet('ww-house-sky')) ? localGet('ww-house-sky') : 'night',   // 3D sky: night by default
   tourFocus: null,                   // the tour step the camera last flew to
   room: null, device: null,
   add: null,                         // the add-device panel state, or null when closed
@@ -134,6 +135,7 @@ function update() {
   $('v-iso').classList.toggle('sel', ui.view === 'iso');
   $('v-flat').classList.toggle('sel', ui.view === 'top');
   $('v-plan').classList.toggle('sel', ui.view === 'plan');
+  for (const k of ['night', 'day', 'auto']) $('sky-' + k).classList.toggle('sel', ui.sky === k);
   // The flat plan (2D) replaces the 3D scene; the side panels stay the same.
   const flat = ui.view === 'plan';
   $('stage').classList.toggle('flat-on', flat);
@@ -156,7 +158,7 @@ function update() {
   }
   const pend = pendingDeviceId();
   const pendRoom = pend && (st.devices.find(d => d.id === pend) || {}).room;
-  scene3d.update(st, { pendingDevice: pend, room: ui.room });
+  scene3d.update(st, { pendingDevice: pend, room: ui.room, sky: ui.sky });
 
   for (const r of st.rooms) {
     const L = $('pins').querySelector(`[data-rl="${r.id}"]`);
@@ -550,6 +552,7 @@ WW.onAction({
   room: d => { ui.room = d.id; ui.device = null; update(); },
   device: d => { const dev = st.devices.find(x => x.id === d.id); ui.device = d.id; ui.room = dev && dev.room; update(); },
   meter: () => { ui.tour = 2; update(); },
+  sky: d => { ui.sky = d.v; localSet('ww-house-sky', d.v); update(); },
   view: d => { ui.view = d.v; localSet('ww-house-view3', d.v); if (d.v !== 'plan') scene3d.setView(d.v); update(); },
   toggle: d => {
     const dev = st.devices.find(x => x.id === d.id);
