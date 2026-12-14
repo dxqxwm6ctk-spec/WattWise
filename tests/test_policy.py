@@ -74,3 +74,11 @@ def test_approval_timeout():
     t = config.APPROVAL_TIMEOUT_S
     assert not policy.approval_expired(100.0, 100.0 + t - 1)
     assert policy.approval_expired(100.0, 100.0 + t)
+
+
+def test_schedule_one_minute_window_is_allowed():
+    from backend import policy
+    lamp = {"id": "lamp", "name": "lamp", "kind": "lamp"}
+    assert policy.check_schedule(lamp, "21:00", "21:01").allowed
+    same = policy.check_schedule(lamp, "21:00", "21:00")
+    assert not same.allowed and same.code == "window_too_short"

@@ -66,7 +66,8 @@ def test_bad_or_short_windows_are_refused(conn):
     lamp = db.device(conn, "home", "livingLight")
     assert not policy.check_schedule(lamp, None, None).allowed
     assert not policy.check_schedule(lamp, "25:00", None).allowed
-    assert not policy.check_schedule(lamp, "06:00", "06:05").allowed
+    assert not policy.check_schedule(lamp, "06:00", "06:00").allowed   # on and off at the same minute
+    assert policy.check_schedule(lamp, "06:00", "06:01").allowed       # 1 minute is fine (lab demos)
     assert not policy.check_timer(lamp, 0).allowed
     assert not policy.check_timer(lamp, 721).allowed
 
