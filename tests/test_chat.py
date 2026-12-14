@@ -125,3 +125,65 @@ def test_also_repeats_the_last_action_on_another_device(conn):
     m = chat.say(conn, "home", "وكمان إنارة الصالون")["messages"][-1]
     assert m["kind"] == "plan"
     assert [(i["device_id"], i["action"]) for i in m["data"]["items"]] == [("livingLight", "off")]
+
+
+# ---------- Claude as the chat agent (fake model, no network) ----------
+
+class ScriptedClaude(llm.Provider):
+    """Calls the given tools in order, then reply."""
+    name, model = "fake", "fake-model"
+
+    def __init__(self, calls, text="جهّزتلك الخطة، أكّد بالزر."):
+        self.calls, self.text, self.seen = calls, text, {}
+
+    def run(self, system, user, tools, call_tool, final_tools):
+        assert "reply" in final_tools
+        for name, inp in self.calls:
+            self.seen[name] = call_tool(name, inp)
+        return llm.RunResult(final_tool="reply", final_input={"text_ar": self.text, "suggestions_ar": ["كم وفّرت؟"]},
+                             input_tokens=100, output_tokens=20)
+
+
+def off(device_id):
+    return {"device_id": device_id, "action": "off", "minutes": None, "turn_on": None, "on_time": None, "off_time": None}
+
+
+def test_claude_reads_real_data_and_plans_but_runs_nothing(conn):
+    actions.ingest(conn, reading(2500, bedroom_occupied=False))
+    fake = ScriptedClaude([("read_home", {}), ("propose_actions", {"items": [off("bedAc")]})])
+    llm.set_provider(fake)
+    m = chat.say(conn, "home", "شو بتقترح؟")["messages"][-1]
+    assert any(d["id"] == "bedAc" and d["in_empty_room"] for d in fake.seen["read_home"]["devices"])
+    assert m["kind"] == "plan" and m["data"]["by"] == "llm" and m["data"]["state"] == "open"
+    assert device(conn, "bedAc")["is_on"], "the model never switches anything"
+    chat.confirm(conn, "home", int(m["id"][1:]))
+    assert not device(conn, "bedAc")["is_on"]
+
+
+def test_claude_plan_is_rechecked_before_running(conn):
+    actions.ingest(conn, reading(2500, bedroom_occupied=False))
+    llm.set_provider(ScriptedClaude([("propose_actions", {"items": [off("bedAc")]})]))
+    m = chat.say(conn, "home", "طفّي مكيّف النوم")["messages"][-1]
+    actions.human_toggle(conn, "home", "bedAc", False)   # switched off by hand after the plan, before the yes
+    chat.confirm(conn, "home", int(m["id"][1:]))
+    assert last(conn)["text"].startswith("ما تنفّذ")
+
+
+def test_claude_cannot_plan_a_critical_load(conn):
+    actions.ingest(conn, reading(2500))
+    fake = ScriptedClaude([("propose_actions", {"items": [off("fridge")]})])
+    llm.set_provider(fake)
+    m = chat.say(conn, "home", "طفّي الثلاجة")["messages"][-1]
+    assert fake.seen["propose_actions"]["prepared"][0]["allowed"] is False
+    assert m["data"]["state"] == "refused"
+    with pytest.raises(ActionError):
+        chat.confirm(conn, "home", int(m["id"][1:]))
+    assert device(conn, "fridge")["is_on"]
+
+
+def test_claude_failure_falls_back_to_rules(conn):
+    actions.ingest(conn, reading(2500))
+    from tests.test_llm import FakeProvider
+    llm.set_provider(FakeProvider(error=llm.ProviderError("down")))
+    m = chat.say(conn, "home", "شو الشغّال هلّق؟")["messages"][-1]
+    assert m["kind"] == "devices"          # the rules answered

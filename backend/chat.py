@@ -4,7 +4,11 @@ The owner writes (or taps a ready-made question) and WattWise answers. The agent
 also writes on its own: its approval requests and its warnings show up in the
 same conversation, so it feels like the agent is texting the owner.
 
-How a message is understood (rules first, works offline with no API key):
+How a message is understood:
+  - With a working Claude key (and internet, budget and the hourly brake allow it), Claude
+    answers every message as an agent with tools (_claude below, tools in llm.chat_tools):
+    it reads the real data and can prepare plans, set the goal or attach the report.
+  - Otherwise (or if Claude fails), the rules below answer. They work offline:
   - "why is my bill like this?"      -> assistant.why_bill (measured numbers)
   - "what is on now?"                -> devices that are on, biggest first
   - "turn off what runs in empty rooms" -> a plan for those devices
@@ -12,7 +16,7 @@ How a message is understood (rules first, works offline with no API key):
   - "keep my bill under 25 JD"       -> actions.set_goal
   - "how much did I save?"           -> measured savings only
   - "weekly report"                  -> links to the report
-  - anything else                    -> the LLM (if configured), else a short help text
+  - anything else                    -> a short help text with ready-made questions
 
 Nothing here switches a device. A plan waits for the owner's "yes" (confirm),
 and then assistant.run_command parses the same text again on the server and
@@ -24,7 +28,7 @@ import json
 import re
 import time
 
-from backend import actions, agent, assistant, db, llm, state
+from backend import actions, assistant, db, forecast, llm, schedules, state, weather
 from backend.actions import ActionError, require_site
 from backend.assistant import norm
 
@@ -166,6 +170,8 @@ def say(conn, site: str, text: str) -> dict:
 
 
 def _answer(conn, site: str, text: str) -> None:
+    if llm.available(conn) and _claude(conn, site):
+        return
     t = norm(text).lower().strip()
     pending = actions.pending_approval(conn, site)
     if re.search(_HELLO, t):
@@ -351,21 +357,125 @@ def _report(conn, site: str) -> int:
 
 
 def _free(conn, site: str, text: str) -> int:
-    """Not understood by the rules: ask the LLM if it is available, else show what we can do."""
-    if llm.available(conn):
-        hist = [{"role": m["role"], "text": m["text"]} for m in _stored(conn, site)[-10:]]
-        now = time.time()
-        try:
-            snap = agent.snapshot(conn, site, now, agent.detect_waste(conn, site, now),
-                                  agent.get_tariff(conn, site)["price_jod_per_kwh"])
-            out, result = llm.chat_reply(llm.get_provider(), hist, snap)
-            llm.add_spend(conn, result)
-            if out:
-                return _reply(conn, site, "text", out["text"], {"by": "llm"}, out["suggestions"])
-        except llm.ProviderError:
-            llm.mark_down()
-            db.audit(conn, site, "T0", "system", "llm_fallback", "لم يردّ النموذج في المحادثة، فأكملنا بالقواعد.")
+    """Not understood by the rules (and Claude is not available): show what we can do."""
     return _help(conn, site, "ما فهمت عليك منيح.")
+
+
+# ---------- Claude as the chat agent ----------
+
+def _history_for_model(conn, site: str) -> list[dict]:
+    """The conversation as the model sees it: text, plans with their state, the agent's own messages."""
+    msgs = sorted(_stored(conn, site) + _agent_messages(conn, site), key=lambda m: m["ts"])[-14:]
+    out = []
+    for m in msgs:
+        x = {"from": "owner" if m["role"] == "user" else "wattwise", "time": m["clock"], "text": m["text"]}
+        d = m["data"]
+        if m["kind"] == "plan":
+            x["plan"] = {"state": d.get("state"), "items": [f"{i['label']} ({'مسموح' if i['ok'] else 'مرفوض: ' + i['why']})"
+                                                           for i in d.get("items", [])]}
+        elif m["kind"] == "approval":
+            x["approval_request"] = {"status": d.get("status"), "reason": d.get("reason")}
+        elif m["kind"] == "alert":
+            x["warning"] = d.get("body")
+        out.append(x)
+    return out
+
+
+def _tool_data(conn, site: str, name: str) -> dict:
+    """Read-only answers for the model's read tools."""
+    if name in ("read_home", "read_bill", "read_savings", "read_alerts"):
+        s = state.build(conn, site)
+    if name == "read_home":
+        empty = {r["id"] for r in s["rooms"] if r["occupied"] is False}
+        return {"data_source": s["source"], "clock": s["clock"], "meter_online": s["online"],
+                "power_w": s["meter"]["power_w"], "agent": {k: s["agent"][k] for k in ("phase", "estop", "safe_mode")},
+                "rooms": [{"id": r["id"], "name": r["name"], "occupied": r["occupied"], "temp_c": r["temp_c"],
+                           "window_open": r["window_open"], "power_w": r["power_w"]} for r in s["rooms"]],
+                "devices": [{"id": d["id"], "name": d["name"], "room": d["room_name"], "kind": d["kind"], "on": d["is_on"],
+                             "watts": d["est_w"], "rated_watts": d["signature_w"], "protected": d["tier"] == "T2",
+                             "agent_may_switch": d["allow"] and d["tier"] == "T1" and not d["sensitive"],
+                             "in_empty_room": d["room"] in empty} for d in s["devices"]]}
+    if name == "read_bill":
+        b = s["bill"]
+        w = assistant.why_bill(conn, site)
+        return {"bill_now_jod": b["bill_now"], "bill_projected_jod": b["bill_projected"], "kwh_now": b["kwh_now"],
+                "projected_kwh": b["projected_kwh"], "price_next_kwh_jod": b["price_jod_per_kwh"],
+                "tier_message": b["message"], "tariff_type": b["type"], "where_money_goes": s["breakdown"],
+                "goal": s["goal"], "causes": w["causes"], "note": w["note"]}
+    if name == "read_savings":
+        sv = s["savings"]
+        return {k: sv[k] for k in ("kwh", "jod", "co2_kg", "today_kwh", "today_jod", "rate_w", "rate_jod_per_hour")} | {
+            "mv": s.get("mv")}
+    if name == "read_alerts":
+        return {"pending_approval": s["pending"], "last_answered": s["last_approval"],
+                "open_warnings": [a for a in s["alerts"]["items"] if a["active"] and not a["user_state"]]}
+    if name == "read_schedules":
+        lst = schedules.listing(conn, site)
+        return {"schedules": [{k: x[k] for k in ("device_name", "on_time", "off_time", "enabled", "days_text")}
+                              for x in lst["schedules"]],
+                "timers": [{k: x[k] for k in ("device_name", "turn_on", "minutes_left")} for x in lst["timers"]]}
+    if name == "get_weather":
+        return weather.get_weather()
+    if name == "forecast_load":
+        return forecast.cached(conn, site) or {"available": False}
+    return {"error": f"unknown tool {name}"}
+
+
+def _claude(conn, site: str) -> bool:
+    """Claude answers the newest message, using tools. False if it could not (the rules answer instead)."""
+    devices = db.devices(conn, site)
+    turn = {"plan": None, "report": False, "goal": None}
+
+    def call(name: str, inp: dict) -> dict:
+        if name == "propose_actions":
+            items = []
+            for it in inp.get("items", [])[:8]:
+                d = next((x for x in devices if x["id"] == it.get("device_id")), None)
+                if d:
+                    items.append(assistant.plan_item(conn, site, d, it.get("action", ""), it.get("minutes"),
+                                                     it.get("turn_on"), it.get("on_time"), it.get("off_time")))
+            turn["plan"] = items
+            return {"prepared": [{"label": i["label"], "allowed": i["ok"], "reason_if_refused": i["why"]} for i in items],
+                    "note": "Nothing runs until the owner presses yes."}
+        if name == "set_goal":
+            g = actions.set_goal(conn, site, str(inp.get("text_ar", "")).strip() or "هدف", inp.get("bill_target_jd"))
+            plan = db.get_state(conn, f"plan:{site}", {}) or {}
+            turn["goal"] = plan.get("steps", [])
+            return {"saved": True, "bill_target_jd": g.get("bill_target_jd"), "plan_steps": plan.get("steps", [])}
+        if name == "show_report":
+            turn["report"] = True
+            return {"ok": True}
+        try:
+            return _tool_data(conn, site, name)
+        except ActionError as e:
+            return {"error": str(e)}
+
+    context = {"now": time.strftime("%Y-%m-%d %H:%M"), "site": site, "conversation": _history_for_model(conn, site)}
+    try:
+        out, result = llm.chat_agent(llm.get_provider(), context, [d["id"] for d in devices], call)
+        llm.add_spend(conn, result)
+    except (llm.ProviderError, ActionError) as e:
+        llm.mark_down()
+        db.audit(conn, site, "T0", "system", "llm_fallback", f"لم يردّ النموذج في المحادثة ({type(e).__name__})، فأكملنا بالقواعد.")
+        return False
+    if not out:
+        return False
+    data = {"by": "llm"}
+    kind = "text"
+    if turn["plan"]:
+        ok = any(i["ok"] for i in turn["plan"])
+        kind = "plan"
+        data.update(items=turn["plan"], actions=True, state="open" if ok else "refused")
+        if len(turn["plan"]) == 1:
+            _set_focus(conn, site, turn["plan"][0]["device_id"])
+    elif turn["report"]:
+        kind = "report"
+        data.update(html=f"/api/sites/{site}/report", txt=f"/api/sites/{site}/weekly.txt")
+    elif turn["goal"] is not None:
+        kind = "goal"
+        data["steps"] = turn["goal"]
+    _reply(conn, site, kind, out["text"], data, out["suggestions"])
+    return True
 
 
 # ---------- the owner's answer to a plan ----------
@@ -389,6 +499,14 @@ def confirm(conn, site: str, msg_id: int) -> dict:
     require_site(site)
     _, data = _plan_row(conn, site, msg_id)
     done, refused = [], []
+    if data.get("actions"):
+        # A plan Claude prepared: every item is checked again against the devices as they are now.
+        items = [assistant.recheck(conn, site, i) for i in data.get("items", []) if i.get("ok")]
+        done = assistant.run_items(conn, site, items)
+        refused = [f"{i['label']}: {i['why']}" for i in items if not i["ok"]]
+        if done:
+            db.audit(conn, site, "MANUAL", "human", "chat_plan",
+                     f"خطة من المحادثة (اقترحها Claude) ← {'، '.join(done)}. أكّدها المستخدم، ووافق حارس السياسات.")
     for c in data.get("commands", []):
         r = assistant.run_command(conn, site, c)
         done += r["done"]

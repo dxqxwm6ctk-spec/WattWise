@@ -103,6 +103,10 @@ LLM_API_KEY = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("LLM_API_KEY
 LLM_MODEL = os.environ.get("LLM_MODEL", "claude-opus-5-5")
 # Spending cap: when this month's estimated spend reaches it, the agent uses rules only.
 LLM_MONTHLY_BUDGET_USD = _env_float("LLM_MONTHLY_BUDGET_USD", 5)
+# Second brake: at most this many model calls per hour. On the free Render plan the
+# database (and so the monthly spend counter) starts fresh after every restart, so
+# this hourly limit plus the spend limit in the Claude Console are what really protect the key.
+LLM_MAX_CALLS_PER_HOUR = int(_env_float("LLM_MAX_CALLS_PER_HOUR", 30))
 # Price per million tokens, used to estimate the spend (Claude Opus 5.5 list price).
 LLM_PRICE_IN_PER_MTOK = _env_float("LLM_PRICE_IN_PER_MTOK", 4)
 LLM_PRICE_OUT_PER_MTOK = _env_float("LLM_PRICE_OUT_PER_MTOK", 20)

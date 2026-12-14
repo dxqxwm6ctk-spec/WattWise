@@ -44,6 +44,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   final input = TextEditingController();
   List<Map<String, dynamic>> messages = [];
   List<Map<String, dynamic>> starters = [];
+  String brain = 'rules'; // llm = Claude answers; rules = offline answers
   bool loaded = false;
   bool thinking = false; // waiting for WattWise's answer
   Timer? timer;
@@ -88,6 +89,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       setState(() {
         messages = (r['messages'] as List).cast<Map<String, dynamic>>();
         starters = (r['starters'] as List).cast<Map<String, dynamic>>();
+        brain = '${r['brain'] ?? 'rules'}';
         loaded = true;
       });
     } catch (_) {
@@ -196,7 +198,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
       _LiveStrip(st: st, onOpen: widget.onOpenBill),
       Expanded(
         child: empty
-            ? _Welcome(starters: starters, onTap: send, live: live)
+            ? _Welcome(starters: starters, onTap: send, live: live, brain: brain)
             : ListView(
                 reverse: true, // newest at the bottom, like a messaging app
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -383,7 +385,8 @@ class _LiveStrip extends StatelessWidget {
 
 /// Empty chat: hello, and the ready-made questions as cards.
 class _Welcome extends StatelessWidget {
-  const _Welcome({required this.starters, required this.onTap, required this.live});
+  const _Welcome({required this.starters, required this.onTap, required this.live, required this.brain});
+  final String brain;
   final List<Map<String, dynamic>> starters;
   final List<Widget> live; // the agent's live cards, under the questions
   final ValueChanged<String> onTap;
@@ -411,6 +414,12 @@ class _Welcome extends StatelessWidget {
         const Text('أهلًا، شو بدك نعمل اليوم؟', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
         const Text('اسألني أو أعطيني أمر. ما بطفّي إشي بدون موافقتك.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: WW.sub)),
+        const SizedBox(height: 8),
+        Center(
+          child: brain == 'llm'
+              ? const Pill('يعمل بـ Claude', icon: Icons.auto_awesome_outlined)
+              : const Pill('بدون Claude الآن: أسئلة وأوامر معروفة', bg: WW.neutralBg, fg: WW.body),
+        ),
         const SizedBox(height: 18),
         LayoutBuilder(builder: (context, c) {
           final w = (c.maxWidth - 10) / 2;
