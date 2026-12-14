@@ -457,6 +457,14 @@ function billExtras() {
       ${st.goal ? `<span style="font-size:15px;font-weight:600;line-height:1.5">«${esc(st.goal.text)}»</span>` : ''}
       <input id="goal-text" value="${esc(ui.goalText)}" aria-label="اكتب هدفك بكلماتك" placeholder="مثلًا: الفاتورة تحت ٢٥ دينارًا" style="${field};height:50px">
       <button data-act="set-goal" class="btn-dark" style="height:50px;border-radius:16px;font-size:15px">${st.goal ? 'غيّر الهدف' : 'حوّله إلى خطة'}</button>
+      ${!st.goal ? '' : !ui.cancelGoal
+        ? `<button data-act="goal-cancel-ask" class="btn-line" style="height:46px;border-radius:16px;border-color:#C0392B;color:#C0392B;font-size:14.5px;font-weight:700">ألغِ الهدف</button>`
+        : `<div style="padding:12px;border-radius:14px;background:#FDECEA;display:flex;flex-direction:column;gap:10px">
+            <span style="font-size:14px;line-height:1.6">نلغي هذا الهدف؟ الوكيل يتوقّف عن العمل عليه${st.pending ? '، ويُلغى طلب الموافقة المنتظر' : ''}. الأجهزة تبقى كما هي.</span>
+            <div style="display:flex;gap:8px">
+              <button data-act="goal-cancel" class="btn-dark" style="flex:1;height:46px;border-radius:14px;background:#C0392B">نعم، ألغِه</button>
+              <button data-act="goal-cancel-no" class="btn-line" style="flex:1;height:46px;border-radius:14px">لا</button>
+            </div></div>`}
       ${plan}
     </div>
     <div style="border-radius:22px;background:#FFFFFF;padding:18px;display:flex;flex-direction:column;gap:10px">
@@ -544,6 +552,9 @@ async function parseCommand() {
 
 const newHandlers = {
   'set-goal': () => act(() => WW.post('/goal', { text: ui.goalText.trim() })),
+  'goal-cancel-ask': () => { ui.cancelGoal = true; renderAll(); },
+  'goal-cancel-no': () => { ui.cancelGoal = false; renderAll(); },
+  'goal-cancel': () => { ui.cancelGoal = false; return act(() => WW.post('/goal/cancel')); },
   'cmd-parse': () => parseCommand(),
   'cmd-mic': () => listen(),
   'cmd-cancel': () => { ui.cmd.res = null; renderAll(); },

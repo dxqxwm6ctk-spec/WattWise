@@ -112,6 +112,8 @@ class WattWiseApi {
 
   // --- goal, commands, schedules, analysis (new design) ---
   Future<void> setGoal(String text) => post('/goal', {'text': text});
+  // Cancel the goal: the agent stops working on it and a waiting request is cancelled.
+  Future<void> cancelGoal() => post('/goal/cancel');
   // The assistant chat (first tab). The answer can come from the LLM, so it may take longer.
   Future<Map<String, dynamic>> chat() async {
     final res = await http.get(_uri('/chat')).timeout(const Duration(seconds: 6));

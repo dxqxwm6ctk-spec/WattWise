@@ -252,6 +252,16 @@ def tick(conn, site: str, now: float | None = None) -> None:
              f"اقتراح: إطفاء {d['name']} (−{round(d['signature_w'])} واط). بانتظار الموافقة.", details)
 
 
+def forget(site: str) -> None:
+    """Drop this site's in-memory work (waste being analysed, LLM calls in flight), e.g. when the goal is cancelled.
+    An LLM answer that arrives later is simply never used."""
+    _analyzing.pop(site, None)
+    for jobs in (_jobs, _plan_jobs):
+        job = jobs.pop(site, None)
+        if job:
+            job["future"].cancel()
+
+
 def _record_skip(conn, site, d, status, reason, now) -> None:
     """A closed approval row, so the agent does not ask about this device again for a while."""
     conn.execute(
@@ -289,7 +299,10 @@ def snapshot(conn, site: str, now: float, wastes: list[dict], price: float) -> d
     waste = [{"device_id": w["device"]["id"], "name": w["device"]["name"], "room": w["device"]["room"],
               "watts": round(w["device"]["signature_w"]),
               "watts_measured_by_meter": bool(w["device"]["signature_measured"]),
-              "room_empty_minutes": round(w["empty_s"] / 60, 1), "window_open": w["window_open"],
+              "room_empty_minutes": round(w["empty_s"] / 60, 1),
+              # The owner chose this wait; every candidate here was already empty at least this long.
+              "owner_empty_delay_minutes": round(actions.empty_delay_s(conn, site) / 60, 2),
+              "window_open": w["window_open"],
               "room_temp_c": (w["room"] or {}).get("temp_c"),
               "saving_jod_per_hour": round(w["device"]["signature_w"] / 1000 * price, 3)} for w in wastes]
     return {"read_sensors": {"power_w": meter.get("power_w"), "rooms": rooms, "devices_on": on,
