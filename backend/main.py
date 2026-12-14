@@ -316,6 +316,12 @@ def post_goal(site: str, goal: Goal):
     return _run(actions.set_goal, site, goal.text, goal.bill_target_jd)
 
 
+@app.post("/api/sites/{site}/goal/cancel")
+def post_goal_cancel(site: str):
+    """Cancel the goal: the agent stops working on it (a waiting request is cancelled too)."""
+    return _run(actions.cancel_goal, site)
+
+
 @app.post("/api/sites/{site}/approvals/{approval_id}/approve")
 def post_approve(site: str, approval_id: int):
     return _run(actions.approve, site, approval_id)

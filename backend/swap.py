@@ -7,9 +7,10 @@ in watts (and power factor) is the charger's fingerprint, not the fan's.
 
 So every time a relay device switches, backend/nilm.py hands the measured step
 to `check()`:
-  - it matches the device's signature   -> all good (and a first real
-    measurement replaces the nameplate guess)
-  - it does NOT match                   -> "a different device on the fan's
+  - the device was never measured        -> its watts are only a nameplate
+    guess, so the first real measurement becomes its fingerprint (no question)
+  - it matches the device's signature   -> all good
+  - it does NOT match a MEASURED one    -> "a different device on the fan's
     socket?" The rules (and the AI, if available) name it from its fingerprint,
     and the owner is asked: add it as a new device on this socket, or "no, it
     is still the fan" (then the fan's signature is updated).
@@ -58,13 +59,17 @@ def check(conn, site: str, d: dict, ev: dict, now: float) -> bool:
         return False
     watts = abs(ev["dp"])
     pf = ev["pf"] if ev.get("pf_quality") == "ok" else None
-    if fits(d, watts, pf):
-        if not d["signature_measured"] and ev["dp"] > 0:
-            # First real measurement: replace the nameplate guess with the measured fingerprint.
+    if not d["signature_measured"]:
+        # Its watts are still a nameplate guess (e.g. "lamp 40 W" when the real one is an 18 W LED),
+        # so a mismatch says nothing about a swap. The first real measurement becomes its fingerprint.
+        if ev["dp"] > 0:
             db.set_device(conn, site, d["id"], signature_w=round(watts, 1), signature_pf=pf, signature_measured=1)
             db.audit(conn, site, "T0", "agent", "signature_measured",
                      f"قِست بصمة {d['name']} الحقيقية: ≈ {round(watts)} واط"
-                     + (f"، PF {pf:.2f}" if pf is not None else "") + " (بدل رقم الملصق).")
+                     + (f"، PF {pf:.2f}" if pf is not None else "")
+                     + f" (بدل رقم الملصق ≈ {round(d['signature_w'] or 0)} واط).")
+        return False
+    if fits(d, watts, pf):
         return False
 
     ch = d["relay_channel"]

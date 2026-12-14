@@ -219,6 +219,23 @@ class _GoalCardState extends State<GoalCard> {
     super.dispose();
   }
 
+  // Cancelling asks once: the agent stops, and a request waiting on the phone is cancelled too.
+  Future<void> _confirmCancel(BuildContext context) async {
+    final waiting = widget.st['pending'] != null;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('نلغي الهدف؟'),
+        content: Text('الوكيل يتوقّف عن العمل عليه${waiting ? '، ويُلغى طلب الموافقة المنتظر' : ''}. الأجهزة تبقى كما هي.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('لا')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('نعم، ألغِه', style: TextStyle(color: WW.red))),
+        ],
+      ),
+    );
+    if (yes == true) widget.run(() => widget.api.cancelGoal());
+  }
+
   @override
   Widget build(BuildContext context) {
     final goal = widget.st['goal'] as Map<String, dynamic>?;
@@ -242,6 +259,10 @@ class _GoalCardState extends State<GoalCard> {
         TextField(controller: text, decoration: wwField('مثال: وفّر 5 دنانير بالشهر')),
         const SizedBox(height: 12),
         WWButton(goal == null ? 'حوّله إلى خطة' : 'غيّر الهدف', () => widget.run(() => widget.api.setGoal(text.text))),
+        if (goal != null) ...[
+          const SizedBox(height: 10),
+          WWButton('ألغِ الهدف', () => _confirmCancel(context), kind: BtnKind.danger, height: 46),
+        ],
         if (goal != null && steps.isNotEmpty) ...[
           const Divider(height: 26, color: WW.line),
           const Row(children: [

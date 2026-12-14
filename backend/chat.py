@@ -74,7 +74,7 @@ def _agent_messages(conn, site: str) -> list[dict]:
     out = []
     for a in db.rows(conn.execute(
             "SELECT a.*, d.name AS device_name FROM approvals a LEFT JOIN devices d ON d.site=a.site AND d.id=a.device_id "
-            "WHERE a.site=? AND a.created_ts>=? AND a.status NOT IN ('blocked') ORDER BY a.id DESC LIMIT 10",
+            "WHERE a.site=? AND a.created_ts>=? AND a.status NOT IN ('blocked', 'skipped') ORDER BY a.id DESC LIMIT 10",
             (site, since))):
         details = json.loads(a["details"] or "{}")
         out.append({"id": f"a{a['id']}", "ts": a["created_ts"], "clock": _clock(a["created_ts"]), "role": "agent",
@@ -146,6 +146,7 @@ _EMPTY = r"فاضي|فارغ|ما فيها حدا|ما حدا|مافي حدا"
 _WHY = r"^(ليش|ليه|لماذا|ليش\s*؟|ليه\s*؟|لماذا\s*؟)\s*[؟?]?$"
 _ALT = r"البديل|شو بديل|في بديل"
 _GOAL_WORDS = r"بدي|بدنا|اريد|خلي|هدف|تحت|ما تتعدي|ما تزيد|اقل من|وفر|نزل|\bsave|\bunder"
+_CANCEL_GOAL = r"(الغي|الغ|الغاء|لغي|وقف|اوقف|بطل|شيل|امسح|احذف|كنسل|cancel|stop)\s*(ال)?هدف"
 _HELLO = r"^(مرحبا|هلا|اهلا|السلام عليكم|السلام|هاي|hi|hello|مساعده|ساعدني|شو بتقدر تعمل|شو بتعمل|help)\W*$"
 
 
@@ -181,6 +182,8 @@ def _answer(conn, site: str, text: str) -> None:
     if re.search(_ALT, t) and pending:
         alt = json.loads(pending["details"] or "{}").get("alternative") or "إذا رفضت، بيضل الجهاز زي ما هو وما بنعمل إشي."
         return _reply(conn, site, "text", alt, suggestions=["ليش؟"])
+    if re.search(_CANCEL_GOAL, t):
+        return _cancel_goal(conn, site)
     off = bool(re.search(assistant.OFF_WORDS, t))
     if off and re.search(_EMPTY, t):
         return _empty_rooms_plan(conn, site)
@@ -337,6 +340,17 @@ def _goal(conn, site: str, text: str) -> int:
                   ["طفّي الأجهزة اللي بالغرف الفاضية", "ليش فاتورتي هيك؟"])
 
 
+def _cancel_goal(conn, site: str) -> int:
+    try:
+        r = actions.cancel_goal(conn, site)
+    except ActionError as e:
+        return _reply(conn, site, "text", str(e), suggestions=["وفّر ١٥٪ من الفاتورة هالشهر"])
+    text = f"تمام، ألغيت الهدف «{r['goal']}». وقفت شغلي عليه"
+    text += "، وألغيت طلب الموافقة اللي كان مستنّيك." if r["pending_cancelled"] else "."
+    text += " الأجهزة بتضل زي ما هي، وبتقدر تعطيني هدف جديد وقت ما بدك."
+    return _reply(conn, site, "text", text, suggestions=["شو الشغّال هلّق؟"])
+
+
 def _savings(conn, site: str) -> int:
     sv = state.build(conn, site)["savings"]
     if not sv["kwh"]:
@@ -442,6 +456,11 @@ def _claude(conn, site: str) -> bool:
             plan = db.get_state(conn, f"plan:{site}", {}) or {}
             turn["goal"] = plan.get("steps", [])
             return {"saved": True, "bill_target_jd": g.get("bill_target_jd"), "plan_steps": plan.get("steps", [])}
+        if name == "cancel_goal":
+            try:
+                return actions.cancel_goal(conn, site)
+            except ActionError as e:
+                return {"cancelled": False, "reason": str(e)}
         if name == "show_report":
             turn["report"] = True
             return {"ok": True}

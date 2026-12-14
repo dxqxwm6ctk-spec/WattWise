@@ -80,9 +80,16 @@ void beginRequest(HTTPClient& http, const String& path) {
 }
 
 // ---------- relays ----------
+// Most relay boards are 5 V and switch ON when their input is pulled LOW. The ESP32's HIGH is only
+// 3.3 V, which can leave ~1.7 V across the board's input LED: the relay then never turns OFF.
+// So for an active-low board the pin is open-drain: ON = pulled to GND, OFF = let go (no current).
+void setupRelayPin(int pin) {
+  pinMode(pin, RELAY_ACTIVE_LOW ? OUTPUT_OPEN_DRAIN : OUTPUT);
+}
+
 void writeRelay(int pin, bool on) {
   bool level = RELAY_ACTIVE_LOW ? !on : on;
-  digitalWrite(pin, level ? HIGH : LOW);
+  digitalWrite(pin, level ? HIGH : LOW);   // open-drain HIGH = pin let go = relay OFF
 }
 
 void applyRelays() {
@@ -215,10 +222,10 @@ void showStatus(bool online) {
 void setup() {
   Serial.begin(115200);
   // Relay pins: set the "normal" level before enabling the output, so nothing clicks at boot.
+  setupRelayPin(RELAY_LAMP_PIN);
+  setupRelayPin(RELAY_FAN_PIN);
   writeRelay(RELAY_LAMP_PIN, true);
   writeRelay(RELAY_FAN_PIN, true);
-  pinMode(RELAY_LAMP_PIN, OUTPUT);
-  pinMode(RELAY_FAN_PIN, OUTPUT);
   pinMode(PIR_PIN, INPUT);
   pinMode(DOOR_PIN, INPUT_PULLUP);
   pinMode(ESTOP_PIN, INPUT_PULLUP);

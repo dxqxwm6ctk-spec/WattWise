@@ -316,7 +316,10 @@ DECIDE_SYSTEM = (
     "You are WattWise, an energy-saving agent. The detect_waste tool lists devices running in empty rooms; "
     "each one already passed the safety checks. Look at the data you need, then either call propose_action "
     "for the ONE candidate that is most worth switching off now, or call no_action if switching is not a good idea "
-    "(for example a short absence, or it would hurt comfort). Write in simple, friendly Modern Standard Arabic (not dialect), short, "
+    "(for example it would hurt comfort, or the room is too hot or too cold to switch off its fan or air conditioner). "
+    "The owner chose how long a room must be empty before you act (owner_empty_delay_minutes); every candidate has "
+    "already been empty at least that long, so a short absence is NEVER a reason for no_action: respect the owner's choice. "
+    "Write in simple, friendly Modern Standard Arabic (not dialect), short, "
     "with the real numbers from the tools (watts, JOD per hour). Never invent numbers. "
     "The owner must approve; you only suggest."
 )
@@ -500,7 +503,8 @@ CHAT_SYSTEM = (
     "(fridge, fire alarm, medical devices, emergency light) are never switched. If the owner asks to turn something off "
     "that is already off, say so instead of proposing it. "
     "If an approval request from the agent is waiting, tell the owner to answer it with the buttons on its card. "
-    "You may call set_goal when the owner states an energy or bill goal. Use show_report when they ask for a report. "
+    "You may call set_goal when the owner states an energy or bill goal, and cancel_goal when they ask to cancel or stop "
+    "the goal. Use show_report when they ask for a report. "
     "The conversation may refer to earlier messages (for example: turn it off) - use the history to know which device. "
     "Only help with this building's electricity, devices, comfort and bill; for anything else say kindly that you only "
     "help with energy here. Say when data is simulated (data_source=simulator) if it matters. "
@@ -551,6 +555,9 @@ def chat_tools(device_ids: list[str]) -> list[dict]:
                           "properties": {"text_ar": {"type": "string"},
                                          "bill_target_jd": {"type": ["number", "null"]}},
                           "required": ["text_ar", "bill_target_jd"], "additionalProperties": False}},
+        {"name": "cancel_goal", "description": "Cancel the current goal when the owner asks: the agent stops working on it and "
+                                               "a request still waiting on the phone is cancelled. Changes no device.",
+         "input_schema": empty},
         {"name": "show_report", "description": "Attach links to the savings report to your answer.", "input_schema": empty},
         {"name": "reply", "description": "Your answer to the owner, and up to 3 short follow-up suggestions.",
          "input_schema": {"type": "object",

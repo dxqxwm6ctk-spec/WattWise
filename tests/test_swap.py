@@ -33,6 +33,27 @@ def fan_off_then_on(conn, on_w):
     meter(conn, 40 + on_w)
 
 
+def charger_in_fan_socket(conn):
+    """The real fan is measured first (41 W), then a 9 W charger takes its socket."""
+    fan_off_then_on(conn, 41)            # the meter now reads 40 + 41 = 81 W
+    actions.human_toggle(conn, "lab", "fan", False)
+    meter(conn, 40)
+    actions.human_toggle(conn, "lab", "fan", True)
+    meter(conn, 49)
+
+
+def test_a_nameplate_guess_is_replaced_not_questioned(conn):
+    """The lab case: the lamp's 40 W was a guess, the real LED lamp is 18 W. No 'new device?' question."""
+    meter(conn, 85)
+    actions.human_toggle(conn, "lab", "lamp", False)
+    meter(conn, 45)
+    actions.human_toggle(conn, "lab", "lamp", True)
+    meter(conn, 63)
+    assert swap.current(conn, "lab") is None
+    lamp = db.device(conn, "lab", "lamp")
+    assert lamp["signature_measured"] == 1 and round(lamp["signature_w"]) == 18 and lamp["relay_channel"] == 1
+
+
 def test_the_real_fan_only_gets_its_measured_signature(conn):
     fan_off_then_on(conn, 41)
     assert swap.current(conn, "lab") is None
@@ -41,14 +62,14 @@ def test_the_real_fan_only_gets_its_measured_signature(conn):
 
 
 def test_a_charger_on_the_fan_socket_is_noticed_and_named(conn):
-    fan_off_then_on(conn, 9)
+    charger_in_fan_socket(conn)
     s = swap.current(conn, "lab")
     assert s and s["channel"] == 2 and s["device_id"] == "fan" and round(s["watts"]) == 9
     assert s["guess"][0]["kind"] in ("charger", "light")
 
 
 def test_accept_moves_the_relay_to_the_new_device(conn):
-    fan_off_then_on(conn, 9)
+    charger_in_fan_socket(conn)
     s = swap.current(conn, "lab")
     new = swap.accept(conn, "lab", s["id"], "شاحن الموبايل", "charger")
     assert new["relay_channel"] == 2 and new["signature_measured"] == 1 and new["allow"] == 1
@@ -60,7 +81,7 @@ def test_accept_moves_the_relay_to_the_new_device(conn):
 
 
 def test_putting_the_fan_back_is_recognised(conn):
-    fan_off_then_on(conn, 9)
+    charger_in_fan_socket(conn)
     swap.accept(conn, "lab", swap.current(conn, "lab")["id"], "شاحن", "charger")
     charger = next(d for d in db.devices(conn, "lab") if d["kind"] == "charger")
     actions.human_toggle(conn, "lab", charger["id"], False)
@@ -74,14 +95,14 @@ def test_putting_the_fan_back_is_recognised(conn):
 
 
 def test_no_means_same_device_and_its_signature_is_updated(conn):
-    fan_off_then_on(conn, 9)
+    charger_in_fan_socket(conn)
     s = swap.current(conn, "lab")
     swap.dismiss(conn, "lab", s["id"])
     assert round(db.device(conn, "lab", "fan")["signature_w"]) == 9 and swap.current(conn, "lab") is None
 
 
 def test_reset_puts_the_sockets_back(conn):
-    fan_off_then_on(conn, 9)
+    charger_in_fan_socket(conn)
     swap.accept(conn, "lab", swap.current(conn, "lab")["id"], "شاحن", "charger")
     actions.reset_demo(conn, "lab")
     assert db.device(conn, "lab", "fan")["relay_channel"] == 2

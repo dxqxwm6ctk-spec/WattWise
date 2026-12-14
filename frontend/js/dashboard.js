@@ -172,7 +172,17 @@ function goal() {
     <p class="goal-text" style="font-size:15px;font-weight:500;color:var(--sub)">اكتب للوكيل ما تريد تحقيقه، وهو يقسّمه إلى خطوات.</p>${form}${emptyDelay()}`;
   const goalJd = g.bill_target_jd;
   const over = goalJd && b.bill_projected > goalJd;
-  return `<div class="lbl"><span>الهدف</span>${ui.editGoal ? '' : '<button class="btn-link" data-act="goal-edit">غيّر الهدف</button>'}</div>
+  const links = ui.editGoal || ui.cancelGoal ? '' : `<span style="display:flex;gap:14px">
+      <button class="btn-link" data-act="goal-edit">غيّر الهدف</button>
+      <button class="btn-link" data-act="goal-cancel-ask" style="color:var(--red)">ألغِ الهدف</button></span>`;
+  // Cancelling asks once: the agent stops, and a request waiting on the phone is cancelled too.
+  const ask = !ui.cancelGoal ? '' : `<div class="goal-form" role="alertdialog" aria-label="إلغاء الهدف">
+      <p style="margin:0;font-size:14px;line-height:1.6">نلغي هذا الهدف؟ الوكيل يتوقّف عن العمل عليه${st.pending ? '، ويُلغى طلب الموافقة المنتظر' : ''}. الأجهزة تبقى كما هي.</p>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-danger" data-act="goal-cancel">نعم، ألغِ الهدف</button>
+        <button class="btn btn-quiet" data-act="goal-cancel-no">لا</button>
+      </div></div>`;
+  return `<div class="lbl"><span>الهدف</span>${links}</div>
     <p class="goal-text">${esc(g.text)}</p>
     <div class="goal-meta">
       <span>حتى اليوم <b class="n">${fmt(b.bill_now, 2)}</b></span>
@@ -180,7 +190,7 @@ function goal() {
       ${goalJd ? `<span>الحد <b class="n">${fmt(goalJd, 2)}</b></span>` : ''}
       <span>دينار</span>
     </div>
-    ${ui.editGoal ? form : ''}${emptyDelay()}`;
+    ${ask}${ui.editGoal ? form : ''}${emptyDelay()}`;
 }
 
 // ---------------- agent column: plan ----------------
@@ -859,7 +869,10 @@ WW.onAction({
   approve: d => act(() => WW.post(`/approvals/${d.id}/approve`)),
   reject: d => act(() => WW.post(`/approvals/${d.id}/reject`)),
   'log-all': () => { ui.logAll = !ui.logAll; renderAll(); },
-  'goal-edit': () => { ui.editGoal = !ui.editGoal; renderAll(); },
+  'goal-edit': () => { ui.editGoal = !ui.editGoal; ui.cancelGoal = false; renderAll(); },
+  'goal-cancel-ask': () => { ui.cancelGoal = true; ui.editGoal = false; renderAll(); },
+  'goal-cancel-no': () => { ui.cancelGoal = false; renderAll(); },
+  'goal-cancel': () => { ui.cancelGoal = false; return act(() => WW.post('/goal/cancel')); },
   'set-goal': () => act(() => {
     const text = $('goal-text').value.trim();
     ui.goalText = text;

@@ -287,6 +287,32 @@ def set_goal(conn, site: str, text: str, bill_target_jd: float | None) -> dict:
     return active_goal(conn, site)
 
 
+def cancel_goal(conn, site: str) -> dict:
+    """The owner cancels the goal, even while the agent is working on it.
+
+    The agent stops: no new proposals, the plan is dropped, and a request still waiting
+    on the phone is cancelled (it can no longer be approved). Devices the owner already
+    approved stay as they are; the owner switches them back from the devices page.
+    Old goals stay in the database for the report and the audit log.
+    """
+    require_site(site)
+    goal = active_goal(conn, site)
+    if not goal:
+        raise ActionError("ما في هدف شغّال لإلغائه.")
+    pending = pending_approval(conn, site)
+    conn.execute("UPDATE goals SET active=0 WHERE site=?", (site,))
+    db.set_state(conn, f"plan:{site}", None)
+    _close_pending(conn, site, CANCELLED)
+    if get_phase(conn, site) in ("analyzing", "pending", "executing", "rejected"):
+        set_phase(conn, site, "normal")
+    from backend import agent   # its in-memory jobs (analysis, LLM calls) for this site
+    agent.forget(site)
+    note = "، وأُلغي طلب الموافقة اللي كان مستنّي" if pending else ""
+    db.audit(conn, site, "MANUAL", "human", "goal_cancelled",
+             f"ألغى المستخدم الهدف «{goal['text']}»، فتوقّف الوكيل عن العمل عليه{note}.", {"goal": goal["text"]})
+    return {"cancelled": True, "goal": goal["text"], "pending_cancelled": bool(pending)}
+
+
 # ---------- human controls ----------
 
 def human_toggle(conn, site: str, device_id: str, turn_on: bool, confirmed: bool = False) -> dict:
