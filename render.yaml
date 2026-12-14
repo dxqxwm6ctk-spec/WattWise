@@ -7,9 +7,10 @@
 # Free plan notes:
 #   - the service sleeps after about 15 minutes with no visitors and takes
 #     about a minute to wake up on the next visit;
-#   - free services have no persistent disk, so the SQLite database starts
-#     fresh after each restart or redeploy. That is fine here: all data is
-#     synthetic and the simulators refill it within seconds.
+#   - free services have no persistent disk, so the SQLite file starts fresh
+#     after each restart or redeploy. With SUPABASE_URL and SUPABASE_SECRET_KEY
+#     set, the user's own data (schedules, timers, devices, goal, logs) is copied
+#     to Supabase every 20 seconds and loaded back on start (backend/backup.py).
 services:
   - type: web
     name: wattwise
@@ -31,6 +32,11 @@ services:
       # dashboard; the value itself is NEVER written in this file or the repo.
       # Steps in Arabic: docs/deploy/claude_key_ar.md
       - key: ANTHROPIC_API_KEY
+        sync: false
+      # Durable backup in Supabase. Steps in Arabic: docs/deploy/supabase_ar.md
+      - key: SUPABASE_URL
+        value: https://jrxcxypnytgbrzosaleq.supabase.co
+      - key: SUPABASE_SECRET_KEY
         sync: false
       - key: LLM_MONTHLY_BUDGET_USD
         value: "5"

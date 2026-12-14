@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from backend import (actions, agent, alerts, assistant, bill_reader, chat, config, connectivity, db, discovery, llm, plugs, pump,
                      report,
                      schedules, smartplugs, state, teach)
-from backend import swap
+from backend import backup, swap
 from backend.plugs import scan as plug_scan
 
 
@@ -40,18 +40,37 @@ async def _plug_loop():
         await asyncio.sleep(config.PLUG_POLL_S)
 
 
+def _backup_push() -> int:
+    with db.connect() as conn:
+        return backup.push(conn)
+
+
+async def _backup_loop():
+    """Online copy only: send changed tables to Supabase every few seconds."""
+    while True:
+        await asyncio.sleep(config.BACKUP_INTERVAL_S)
+        try:
+            await asyncio.to_thread(_backup_push)
+        except Exception as exc:   # never let the backup stop the server
+            backup.status["last_error"] = f"loop: {exc}"
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
     smartplugs.restore_simulated()
     task = asyncio.create_task(_agent_loop())
     plug_task = asyncio.create_task(_plug_loop())
+    backup_task = asyncio.create_task(_backup_loop()) if backup.enabled() else None
     announcer = discovery.Announcer()   # lets the phone app find this laptop on the Wi-Fi
     announcer.start()
     yield
     announcer.stop()
     task.cancel()
     plug_task.cancel()
+    if backup_task:
+        backup_task.cancel()
+        await asyncio.to_thread(_backup_push)   # last copy before the host stops us
 
 
 app = FastAPI(title="WattWise", lifespan=lifespan)
@@ -245,7 +264,8 @@ class HeaterWindows(BaseModel):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "app": "wattwise"}
+    return {"ok": True, "app": "wattwise",
+            "backup": {"enabled": backup.enabled(), **backup.status}}
 
 
 @app.get("/api/connect")
