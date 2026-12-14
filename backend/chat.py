@@ -1,0 +1,415 @@
+"""The assistant chat: the app's first page, like a messaging app with WattWise.
+
+The owner writes (or taps a ready-made question) and WattWise answers. The agent
+also writes on its own: its approval requests and its warnings show up in the
+same conversation, so it feels like the agent is texting the owner.
+
+How a message is understood (rules first, works offline with no API key):
+  - "why is my bill like this?"      -> assistant.why_bill (measured numbers)
+  - "what is on now?"                -> devices that are on, biggest first
+  - "turn off what runs in empty rooms" -> a plan for those devices
+  - "turn off / on / schedule X"     -> assistant.parse_command (Policy Guard checks each item)
+  - "keep my bill under 25 JD"       -> actions.set_goal
+  - "how much did I save?"           -> measured savings only
+  - "weekly report"                  -> links to the report
+  - anything else                    -> the LLM (if configured), else a short help text
+
+Nothing here switches a device. A plan waits for the owner's "yes" (confirm),
+and then assistant.run_command parses the same text again on the server and
+runs only what the Policy Guard allows. Follow-ups such as "turn it off" use the
+last device the conversation talked about ("focus").
+"""
+
+import json
+import re
+import time
+
+from backend import actions, agent, assistant, db, llm, state
+from backend.actions import ActionError, require_site
+from backend.assistant import norm
+
+MAX_TEXT = 300
+HISTORY_LIMIT = 60
+AGENT_LOOKBACK_S = 24 * 3600   # the agent's own messages (approvals, warnings) from the last day
+
+# ---------- storage ----------
+
+
+def _add(conn, site: str, role: str, kind: str, text: str, data: dict | None = None) -> int:
+    cur = conn.execute("INSERT INTO assistant_chat (site, ts, role, kind, text, data) VALUES (?,?,?,?,?,?)",
+                       (site, time.time(), role, kind, text, json.dumps(data or {}, ensure_ascii=False)))
+    return cur.lastrowid
+
+
+def _since(conn, site: str) -> float:
+    """Start of the current conversation ("محادثة جديدة" moves it)."""
+    return db.get_state(conn, f"chat_since:{site}", 0.0)
+
+
+def _clock(ts: float) -> str:
+    return time.strftime("%H:%M", time.localtime(ts))
+
+
+def _stored(conn, site: str) -> list[dict]:
+    rows = db.rows(conn.execute(
+        "SELECT * FROM assistant_chat WHERE site=? AND ts>=? ORDER BY id DESC LIMIT ?",
+        (site, _since(conn, site), HISTORY_LIMIT)))
+    out = []
+    for r in reversed(rows):
+        data = json.loads(r["data"] or "{}")
+        out.append({"id": f"m{r['id']}", "ts": r["ts"], "clock": _clock(r["ts"]), "role": r["role"],
+                    "kind": r["kind"], "text": r["text"], "data": data,
+                    "suggestions": data.pop("suggestions", [])})
+    return out
+
+
+def _agent_messages(conn, site: str) -> list[dict]:
+    """What the agent said on its own: approval requests (with their outcome) and warnings."""
+    since = max(_since(conn, site), time.time() - AGENT_LOOKBACK_S)
+    now = time.time()
+    out = []
+    for a in db.rows(conn.execute(
+            "SELECT a.*, d.name AS device_name FROM approvals a LEFT JOIN devices d ON d.site=a.site AND d.id=a.device_id "
+            "WHERE a.site=? AND a.created_ts>=? AND a.status NOT IN ('blocked') ORDER BY a.id DESC LIMIT 10",
+            (site, since))):
+        details = json.loads(a["details"] or "{}")
+        out.append({"id": f"a{a['id']}", "ts": a["created_ts"], "clock": _clock(a["created_ts"]), "role": "agent",
+                    "kind": "approval", "text": a["title"],
+                    "data": {"approval_id": a["id"], "status": a["status"], "reason": a["reason"],
+                             "device_name": a["device_name"], "turn_on": bool(a["turn_on"]),
+                             "alternative": details.get("alternative"), "saving_jod_per_hour": details.get("saving_jod_per_hour"),
+                             "expires_in_s": max(0, round(a["expires_ts"] - now)) if a["status"] == "pending" else 0,
+                             "power_before": a["power_before"], "power_after": a["power_after"],
+                             "verified": a["verified_ts"] is not None},
+                    "suggestions": ["ليش؟", "شو البديل؟"] if a["status"] == "pending" else []})
+    for al in db.rows(conn.execute(
+            "SELECT * FROM alerts WHERE site=? AND ts>=? ORDER BY id DESC LIMIT 10", (site, since))):
+        out.append({"id": f"x{al['id']}", "ts": al["ts"], "clock": al["clock"] or _clock(al["ts"]), "role": "agent",
+                    "kind": "alert", "text": al["title"],
+                    "data": {"alert_id": al["id"], "body": al["body"], "level": al["level"], "alert_kind": al["kind"],
+                             "active": bool(al["active"]), "user_state": al["user_state"], "device_id": al["device_id"]},
+                    "suggestions": []})
+    return out
+
+
+def history(conn, site: str) -> dict:
+    require_site(site)
+    msgs = sorted(_stored(conn, site) + _agent_messages(conn, site), key=lambda m: m["ts"])
+    return {"messages": msgs[-HISTORY_LIMIT:], "starters": starters(conn, site),
+            "brain": llm.status(conn)["mode"]}
+
+
+def new_chat(conn, site: str) -> dict:
+    """Start an empty conversation. Old messages stay in the database (and the audit log)."""
+    require_site(site)
+    db.set_state(conn, f"chat_since:{site}", time.time())
+    db.set_state(conn, f"chat_focus:{site}", None)
+    return history(conn, site)
+
+
+# ---------- ready-made questions for the empty chat ----------
+
+def _arabic_digits(n: int) -> str:
+    return str(n).translate(str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩"))
+
+
+def starters(conn, site: str) -> list[dict]:
+    devs = [d for d in db.devices(conn, site) if d["allow"] and d["tier"] == "T1"]
+    sched_dev = next((d for d in devs if d["kind"] == "heater"), None) or next((d for d in devs if d["kind"] == "light"), None)
+    proj = actions.projected_bill(conn, site)
+    goal_text = (f"بدي فاتورتي تحت {_arabic_digits(int(proj * 0.85))} دينار" if proj and proj * 0.85 >= 5
+                 else "وفّر ١٥٪ من الفاتورة هالشهر")
+    out = [
+        {"icon": "receipt", "title": "ليش فاتورتي هيك؟", "sub": "تحليل من أرقام العدّاد", "text": "ليش فاتورتي هيك؟"},
+        {"icon": "plug", "title": "شو الشغّال هلّق؟", "sub": "الأجهزة اللي بتسحب كهربا", "text": "شو الشغّال هلّق؟"},
+        {"icon": "bolt", "title": "طفّي اللي بالغرف الفاضية", "sub": "بعرض الخطة وبستنى موافقتك",
+         "text": "طفّي الأجهزة اللي بالغرف الفاضية"},
+        {"icon": "target", "title": goal_text, "sub": "هدف للشهر وخطة", "text": goal_text},
+    ]
+    if sched_dev:
+        name = sched_dev["name"]
+        out.append({"icon": "clock", "title": f"شغّل {name} من ٦ لـ ٧ الصبح", "sub": "جدول بوقت محدّد",
+                    "text": f"شغّل {name} من ٦ لـ ٧"})
+    out.append({"icon": "report", "title": "كم وفّرت لحد هلّق؟", "sub": "دينار وكغ CO₂ مُقاس", "text": "كم وفّرت لحد هلّق؟"})
+    return out
+
+
+# ---------- understanding a message ----------
+
+_QUESTION = r"شو|ايش|شنو|مين|كم|وين|ليش|ليه|لماذا|ماذا|هل|\?|؟"
+_RUNNING = r"شغال|بيشتغل|يشتغل|مشغل|بيصرف|يصرف|بيسحب|يسحب|اكثر جهاز"
+_EMPTY = r"فاضي|فارغ|ما فيها حدا|ما حدا|مافي حدا"
+_WHY = r"^(ليش|ليه|لماذا|ليش\s*؟|ليه\s*؟|لماذا\s*؟)\s*[؟?]?$"
+_ALT = r"البديل|شو بديل|في بديل"
+_GOAL_WORDS = r"بدي|بدنا|اريد|خلي|هدف|تحت|ما تتعدي|ما تزيد|اقل من|وفر|نزل|\bsave|\bunder"
+_HELLO = r"^(مرحبا|هلا|اهلا|السلام عليكم|السلام|هاي|hi|hello|مساعده|ساعدني|شو بتقدر تعمل|شو بتعمل|help)\W*$"
+
+
+def _focus(conn, site: str) -> dict | None:
+    fid = db.get_state(conn, f"chat_focus:{site}", None)
+    return db.device(conn, site, fid) if fid else None
+
+
+def _set_focus(conn, site: str, device_id: str | None) -> None:
+    db.set_state(conn, f"chat_focus:{site}", device_id)
+
+
+def say(conn, site: str, text: str) -> dict:
+    """The owner wrote a message. Stores it, answers it, returns the new messages."""
+    require_site(site)
+    text = (text or "").strip()[:MAX_TEXT]
+    if not text:
+        raise ActionError("اكتب رسالة.")
+    first = _add(conn, site, "user", "text", text)
+    _answer(conn, site, text)
+    return {"messages": [m for m in _stored(conn, site) if int(m["id"][1:]) >= first]}
+
+
+def _answer(conn, site: str, text: str) -> None:
+    t = norm(text).lower().strip()
+    pending = actions.pending_approval(conn, site)
+    if re.search(_HELLO, t):
+        return _help(conn, site, "أهلين! أنا مساعد WattWise.")
+    if re.search(_WHY, t) and pending:
+        return _reply(conn, site, "text", pending["reason"], suggestions=["شو البديل؟", "شو الشغّال هلّق؟"])
+    if re.search(_ALT, t) and pending:
+        alt = json.loads(pending["details"] or "{}").get("alternative") or "إذا رفضت، بيضل الجهاز زي ما هو وما بنعمل إشي."
+        return _reply(conn, site, "text", alt, suggestions=["ليش؟"])
+    off = bool(re.search(assistant.OFF_WORDS, t))
+    if off and re.search(_EMPTY, t):
+        return _empty_rooms_plan(conn, site)
+    has_number = bool(re.search(r"\d", t))
+    asks_why = bool(re.search(r"ليش|ليه|لماذا", t))
+    if has_number and not asks_why and re.search(_GOAL_WORDS, t) and (
+            assistant.read_goal(text) or assistant.read_goal_percent(text) or assistant.read_saving_jd(text)):
+        return _goal(conn, site, text)
+    if re.search(_QUESTION, t) and re.search(_RUNNING, t) and not off:
+        return _running(conn, site)
+    if "فاتور" in t and not has_number:
+        return _why_bill(conn, site)
+    if re.search(r"وفرت|وفرنا|التوفير|توفيري|كم وفر", t) and not has_number:
+        return _savings(conn, site)
+    if "تقرير" in t:
+        return _report(conn, site)
+    if off or re.search(assistant.ON_WORDS, t) or re.search(r"\bمن\s*\d", t):
+        return _command(conn, site, text)
+    also = _also(conn, site, text)
+    if also is not None:
+        return also
+    return _free(conn, site, text)
+
+
+def _also(conn, site: str, text: str) -> int | None:
+    """'وكمان الإنارة' after a plan: the same action on another device (same room as before if needed)."""
+    verb = db.get_state(conn, f"chat_verb:{site}", None)
+    if not verb:
+        return None
+    rest = re.sub(r"^\s*(و?كمان|و?برضه|وايضا|ايضا)\s*", "", text.strip())
+    for cmd in [f"{verb} {rest}"] + ([f"{verb} {rest} {f['room_name']}"] if (f := _focus_room(conn, site)) else []):
+        if assistant.parse_command(conn, site, cmd)["items"]:
+            return _plan_message(conn, site, "تمام، هاي الخطة:", [cmd])
+    return None
+
+
+def _focus_room(conn, site: str) -> dict | None:
+    f = _focus(conn, site)
+    if not f:
+        return None
+    room = next((r for r in db.rooms(conn, site) if r["id"] == f["room"]), None)
+    return room and {"room_name": room["name"]}
+
+
+def _reply(conn, site: str, kind: str, text: str, data: dict | None = None, suggestions: list[str] | None = None) -> int:
+    return _add(conn, site, "agent", kind, text, {**(data or {}), "suggestions": suggestions or []})
+
+
+def _help(conn, site: str, head: str) -> int:
+    return _reply(conn, site, "text",
+                  head + " بقدر أشرح فاتورتك، أحكيلك شو الشغّال هلّق، أطفّي أو أشغّل أو أجدول جهاز بعد موافقتك، "
+                         "وأحطّلك هدف للشهر. جرّب وحدة من هدول:",
+                  suggestions=[s["text"] for s in starters(conn, site)[:3]])
+
+
+def _why_bill(conn, site: str) -> int:
+    w = assistant.why_bill(conn, site)
+    s = state.build(conn, site)
+    total = sum(b["jod"] for b in s["breakdown"]) or 0
+    bars = [{"name": b["name"], "jod": b["jod"], "share": round(b["jod"] / total * 100) if total else 0}
+            for b in s["breakdown"][:3]]
+    focus = _waste_devices(s)[:1] or sorted((d for d in s["devices"] if d["is_on"] and d["tier"] == "T1" and d["allow"]),
+                                            key=lambda d: -d["est_w"])[:1]
+    sugg = ["شو الشغّال هلّق؟"]
+    if focus:
+        _set_focus(conn, site, focus[0]["id"])
+        sugg.insert(0, f"طفّي {focus[0]['name']}")
+    sugg.append("كم وفّرت لحد هلّق؟")
+    text = f"فاتورتك لحد اليوم {s['bill']['bill_now']:g} دينار. {w['headline']}"
+    return _reply(conn, site, "why", text,
+                  {"bars": bars, "causes": w["causes"], "action": w["action"], "note": w["note"]}, sugg)
+
+
+def _waste_devices(s: dict) -> list[dict]:
+    """Devices that are on (and may be switched) in rooms whose PIR says empty."""
+    empty = {r["id"] for r in s["rooms"] if r["occupied"] is False}
+    return sorted((d for d in s["devices"] if d["is_on"] and d["room"] in empty and d["tier"] == "T1"
+                   and d["allow"] and not d["sensitive"] and d["kind"] not in ("ev", "pump")),
+                  key=lambda d: -d["est_w"])
+
+
+def _running(conn, site: str) -> int:
+    s = state.build(conn, site)
+    on = sorted((d for d in s["devices"] if d["is_on"]), key=lambda d: -d["est_w"])
+    if not on:
+        return _reply(conn, site, "text", "ولا جهاز شغّال هلّق.", suggestions=["ليش فاتورتي هيك؟"])
+    empty = {r["id"] for r in s["rooms"] if r["occupied"] is False}
+    items = [{"name": d["name"], "room": d["room_name"], "w": d["est_w"], "empty_room": d["room"] in empty,
+              "protected": d["tier"] == "T2"} for d in on[:6]]
+    total = sum(d["est_w"] for d in on)
+    text = f"شغّال هلّق {len(on)} أجهزة، مجموعهم تقريبًا {total} واط."
+    waste = _waste_devices(s)
+    sugg, warn = [], None
+    if waste:
+        _set_focus(conn, site, waste[0]["id"])
+        warn = f"انتبه: {waste[0]['name']} شغّال والغرفة فاضية."
+        sugg.append(f"طفّي {waste[0]['name']}")
+    sugg += ["ليش فاتورتي هيك؟", "كم وفّرت لحد هلّق؟"]
+    return _reply(conn, site, "devices", text, {"items": items, "more": max(0, len(on) - len(items)), "warning": warn}, sugg)
+
+
+def _plan_message(conn, site: str, intro: str, commands: list[str]) -> int:
+    """Parse each command, keep the items the Policy Guard checked, and wait for the owner's yes."""
+    items, kept = [], []
+    for c in commands:
+        r = assistant.parse_command(conn, site, c)
+        if r["items"]:
+            items += r["items"]
+            kept.append(c)
+    if not items:
+        return _reply(conn, site, "text", "ما لقيت إشي أقدر أعمله بهالأمر.", suggestions=["شو الشغّال هلّق؟"])
+    ok = any(i["ok"] for i in items)
+    verb = re.search(assistant.OFF_WORDS + "|" + assistant.ON_WORDS, norm(kept[0]))
+    if verb:
+        db.set_state(conn, f"chat_verb:{site}", "أطفئ" if re.fullmatch(assistant.OFF_WORDS, verb.group(0)) else "شغّل")
+    if len(items) == 1:
+        _set_focus(conn, site, items[0]["device_id"])
+    head = intro if ok else "ما بقدر أنفّذ هالأمر:"
+    return _reply(conn, site, "plan", head, {"items": items, "commands": kept, "state": "open" if ok else "refused"},
+                  [] if ok else ["شو الشغّال هلّق؟"])
+
+
+def _empty_rooms_plan(conn, site: str) -> int:
+    waste = _waste_devices(state.build(conn, site))
+    if not waste:
+        return _reply(conn, site, "text", "ما في ولا جهاز شغّال بغرفة فاضية هلّق. كل إشي تمام.",
+                      suggestions=["شو الشغّال هلّق؟", "ليش فاتورتي هيك؟"])
+    return _plan_message(conn, site, "هاي الأجهزة شغّالة بغرف فاضية. فحصها حارس الأمان، أكّد قبل ما أطفّيها:",
+                         [f"أطفئ {d['name']}" for d in waste[:5]])
+
+
+def _command(conn, site: str, text: str) -> int:
+    r = assistant.parse_command(conn, site, text)
+    focus = _focus(conn, site)
+    if not r["items"] and focus:
+        # "طفّيه" / "شغّله بعد نص ساعة": the device we were just talking about.
+        r = assistant.parse_command(conn, site, f"{text} {focus['name']}")
+        if r["items"]:
+            return _plan_message(conn, site, f"قصدك {focus['name']}؟ هاي الخطة:", [f"{text} {focus['name']}"])
+    if not r["items"]:
+        return _reply(conn, site, "text", r["clarify"] or "ما فهمت الأمر.", suggestions=["شو الشغّال هلّق؟"])
+    return _plan_message(conn, site, "تمام، هاي الخطة:", [text])
+
+
+def _goal(conn, site: str, text: str) -> int:
+    g = actions.set_goal(conn, site, text, None)
+    plan = db.get_state(conn, f"plan:{site}", {}) or {}
+    proj = actions.projected_bill(conn, site)
+    head = plan.get("summary") or "تمام، حطّيت الهدف."
+    if g.get("bill_target_jd") and proj:
+        head += f" المتوقع لآخر الشهر {proj:.1f} دينار، والهدف {g['bill_target_jd']:g}."
+    head += " رح أراقب، وإذا لقيت هدر رح أبعتلك هون تطلب موافقتك."
+    return _reply(conn, site, "goal", head, {"steps": plan.get("steps", [])},
+                  ["طفّي الأجهزة اللي بالغرف الفاضية", "ليش فاتورتي هيك؟"])
+
+
+def _savings(conn, site: str) -> int:
+    sv = state.build(conn, site)["savings"]
+    if not sv["kwh"]:
+        text = ("لسا ما في توفير مُقاس. بنحسب التوفير بس بعد ما توافق على إطفاء جهاز "
+                "والعدّاد يأكّد إنه الاستهلاك نزل. ما بنخمّن أرقام.")
+    else:
+        co2 = f"، و{sv['co2_kg']:g} كغ CO₂" if sv["co2_kg"] is not None else ""
+        text = (f"وفّرنا لحد هلّق {sv['jod']:g} دينار ({sv['kwh']:g} ك.و.س{co2}). "
+                f"اليوم لحاله: {sv['today_jod']:g} دينار. هاي أرقام أكّدها العدّاد بعد كل إطفاء.")
+    return _reply(conn, site, "savings", text, {"savings": {k: sv[k] for k in ("jod", "kwh", "co2_kg", "today_jod")}},
+                  ["اعطيني تقرير الأسبوع", "طفّي الأجهزة اللي بالغرف الفاضية"])
+
+
+def _report(conn, site: str) -> int:
+    return _reply(conn, site, "report", "جهّزتلك التقرير: التوفير المُقاس، الموافقات، وسجلّ القرارات.",
+                  {"html": f"/api/sites/{site}/report", "txt": f"/api/sites/{site}/weekly.txt"},
+                  ["كم وفّرت لحد هلّق؟"])
+
+
+def _free(conn, site: str, text: str) -> int:
+    """Not understood by the rules: ask the LLM if it is available, else show what we can do."""
+    if llm.available(conn):
+        hist = [{"role": m["role"], "text": m["text"]} for m in _stored(conn, site)[-10:]]
+        now = time.time()
+        try:
+            snap = agent.snapshot(conn, site, now, agent.detect_waste(conn, site, now),
+                                  agent.get_tariff(conn, site)["price_jod_per_kwh"])
+            out, result = llm.chat_reply(llm.get_provider(), hist, snap)
+            llm.add_spend(conn, result)
+            if out:
+                return _reply(conn, site, "text", out["text"], {"by": "llm"}, out["suggestions"])
+        except llm.ProviderError:
+            llm.mark_down()
+            db.audit(conn, site, "T0", "system", "llm_fallback", "لم يردّ النموذج في المحادثة، فأكملنا بالقواعد.")
+    return _help(conn, site, "ما فهمت عليك منيح.")
+
+
+# ---------- the owner's answer to a plan ----------
+
+def _plan_row(conn, site: str, msg_id: int) -> tuple[dict, dict]:
+    row = db.one(conn.execute("SELECT * FROM assistant_chat WHERE id=? AND site=? AND kind='plan'", (msg_id, site)))
+    if not row:
+        raise ActionError("الرسالة غير موجودة.")
+    data = json.loads(row["data"] or "{}")
+    if data.get("state") != "open":
+        raise ActionError("تمّ الردّ على هذه الخطة من قبل.")
+    return row, data
+
+
+def _save_data(conn, msg_id: int, data: dict) -> None:
+    conn.execute("UPDATE assistant_chat SET data=? WHERE id=?", (json.dumps(data, ensure_ascii=False), msg_id))
+
+
+def confirm(conn, site: str, msg_id: int) -> dict:
+    """The owner pressed "نعم، نفّذ". Each command is parsed again and checked again before it runs."""
+    require_site(site)
+    _, data = _plan_row(conn, site, msg_id)
+    done, refused = [], []
+    for c in data.get("commands", []):
+        r = assistant.run_command(conn, site, c)
+        done += r["done"]
+        refused += [f"{i['label']}: {i['why']}" for i in r["items"] if not i["ok"]]
+    data.update(state="done", done=done)
+    _save_data(conn, msg_id, data)
+    if done:
+        text = "تم: " + "، ".join(done) + ". رح أتأكّد من العدّاد إنه الاستهلاك نزل."
+        if refused:
+            text += " وما نفّذت: " + "؛ ".join(refused)
+    else:
+        text = "ما تنفّذ إشي. " + "؛ ".join(refused)
+    _reply(conn, site, "text", text, suggestions=["كم وفّرت لحد هلّق؟", "شو الشغّال هلّق؟"])
+    return {"messages": [m for m in _stored(conn, site) if int(m["id"][1:]) >= msg_id]}
+
+
+def cancel(conn, site: str, msg_id: int) -> dict:
+    """The owner pressed "لا": nothing runs."""
+    require_site(site)
+    _, data = _plan_row(conn, site, msg_id)
+    data["state"] = "cancelled"
+    _save_data(conn, msg_id, data)
+    _reply(conn, site, "text", "تمام، ما عملت إشي.", suggestions=["شو الشغّال هلّق؟"])
+    return {"messages": [m for m in _stored(conn, site) if int(m["id"][1:]) >= msg_id]}

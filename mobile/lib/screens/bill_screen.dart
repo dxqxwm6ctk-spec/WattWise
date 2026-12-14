@@ -7,6 +7,7 @@ import '../api.dart';
 import '../theme.dart';
 import '../widgets/assistant_widgets.dart';
 import '../widgets/bill_photo_card.dart';
+import 'home_screen.dart' show SummaryCard;
 
 class BillScreen extends StatelessWidget {
   const BillScreen({super.key, required this.st, required this.api, required this.run});
@@ -28,6 +29,9 @@ class BillScreen extends StatelessWidget {
     final types = b['types'] as List;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      // The bill so far, power now and the month's projection (was on the home page).
+      SummaryCard(st: st),
+      const SizedBox(height: 14),
       // Measured savings (M&V): only what the meter really measured.
       WWBox(
         dark: true,

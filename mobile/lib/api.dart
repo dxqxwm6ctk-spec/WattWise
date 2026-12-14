@@ -112,6 +112,23 @@ class WattWiseApi {
 
   // --- goal, commands, schedules, analysis (new design) ---
   Future<void> setGoal(String text) => post('/goal', {'text': text});
+  // The assistant chat (first tab). The answer can come from the LLM, so it may take longer.
+  Future<Map<String, dynamic>> chat() async {
+    final res = await http.get(_uri('/chat')).timeout(const Duration(seconds: 6));
+    return _decode(res);
+  }
+
+  Future<Map<String, dynamic>> chatSay(String text) async {
+    final res = await http
+        .post(_uri('/chat'), headers: _json, body: jsonEncode({'text': text}))
+        .timeout(const Duration(seconds: 45));
+    return _decode(res);
+  }
+
+  Future<Map<String, dynamic>> chatNew() => post('/chat/new');
+  Future<Map<String, dynamic>> chatConfirm(int msgId) => post('/chat/$msgId/confirm');
+  Future<Map<String, dynamic>> chatCancel(int msgId) => post('/chat/$msgId/cancel');
+
   Future<Map<String, dynamic>> parseCommand(String text) => post('/command/parse', {'text': text});
   Future<Map<String, dynamic>> runCommand(String text) => post('/command/run', {'text': text});
   Future<void> addSchedule(String deviceId, String? on, String? off, {List<int>? days}) =>

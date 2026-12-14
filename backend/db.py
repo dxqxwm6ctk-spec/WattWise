@@ -199,6 +199,17 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     text        TEXT    NOT NULL,
     data        TEXT
 );
+-- The assistant chat on the app's first page (backend/chat.py). Separate from the teach chat above.
+CREATE TABLE IF NOT EXISTS assistant_chat (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    site        TEXT    NOT NULL,
+    ts          REAL    NOT NULL,
+    role        TEXT    NOT NULL,          -- user / agent
+    kind        TEXT    NOT NULL,          -- text / why / devices / plan / goal / savings / report
+    text        TEXT    NOT NULL,
+    data        TEXT                       -- JSON: items, suggestions, plan state
+);
+CREATE INDEX IF NOT EXISTS idx_assistant_chat_site ON assistant_chat(site, id);
 CREATE TABLE IF NOT EXISTS system_state (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL
