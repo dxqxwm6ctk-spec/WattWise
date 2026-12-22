@@ -29,7 +29,7 @@ report it). Battery size and the charger power are in config/sites.json ("ev").
 
 import time
 
-from backend import actions, billing, config, db, policy
+from backend import actions, billing, config, db, keep_on, policy
 
 try:   # phone warnings (added by the warnings feature); without it we only log.
     from backend import alerts
@@ -208,6 +208,8 @@ def maybe_propose(conn, site: str, now: float) -> bool:
     d = charger(conn, site)
     sess = db.get_state(conn, f"ev_session:{site}")
     if not d or not d["is_on"] or not sess or d["agent_off"]:
+        return False
+    if keep_on.by_goal(conn, site, d):   # the owner said "don't stop the car"
         return False
     meter = db.latest_meter(conn, site)
     ts = meter["meter_ts"]

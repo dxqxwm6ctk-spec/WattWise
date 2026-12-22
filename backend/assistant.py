@@ -15,7 +15,7 @@ import calendar
 import re
 import time
 
-from backend import bill_reader, db, policy, schedules, state
+from backend import bill_reader, db, keep_on, policy, schedules, state
 from backend.actions import ActionError, human_toggle, require_site
 
 _AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
@@ -141,14 +141,25 @@ def parse_command(conn, site: str, text: str) -> dict:
     t = norm(text).strip()
     if not t:
         raise ActionError("اكتب أو احكي الأمر.")
+    # "لا تطفي المكيف" is not an order to switch it off; "طفّي الإنارة إلا الصالون" skips the living room.
+    exc = keep_on.find(conn, site, t.lower(), keep_words=False)
+    if exc["rules"] or exc["unclear"]:
+        t = exc["rest"].strip()
     off, on = bool(re.search(OFF_WORDS, t)), bool(re.search(ON_WORDS, t))
     sched = _schedule_from(t)
+    if exc["rules"] and not (off or on or sched):
+        kept = "، ".join(keep_on.names(conn, site, exc["rules"])[:4])
+        return {"reply": "", "clarify": f"تمام، لن أطفئ {kept or 'شيئًا'}. ليأخذ الوكيل ذلك دائمًا بالحسبان، اكتبه ضمن الهدف.",
+                "items": [], "by": "rules", "kept": True}
+    if exc["unclear"]:   # better to ask than to switch off the thing the owner wanted to keep
+        return {"reply": "", "clarify": "ذكرت استثناءً ولم أعرف أي جهاز تقصد. اكتب اسم الجهاز أو الغرفة كما يظهر في صفحة الأجهزة.",
+                "items": [], "by": "rules", "kept": True}
     if not (off or on or sched):
         return {"reply": "", "clarify": "لم أفهم هل تريد الإطفاء أم التشغيل. جرّب: «أطفئ مكيّف غرفة النوم».",
                 "items": [], "by": "rules"}
     devices = db.devices(conn, site)
     rooms = {r["id"]: r["name"] for r in db.rooms(conn, site)}
-    targets = _match_devices(t, devices, rooms)
+    targets = [d for d in _match_devices(t, devices, rooms) if not keep_on.protected(exc["rules"], d)]
     if not targets:
         return {"reply": "", "clarify": "لم أعرف أي جهاز تقصد. اذكر اسمه كما يظهر في صفحة الأجهزة.",
                 "items": [], "by": "rules"}

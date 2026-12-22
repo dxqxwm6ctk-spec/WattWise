@@ -318,7 +318,7 @@ def _empty_rooms_plan(conn, site: str) -> int:
 def _command(conn, site: str, text: str) -> int:
     r = assistant.parse_command(conn, site, text)
     focus = _focus(conn, site)
-    if not r["items"] and focus:
+    if not r["items"] and focus and not r.get("kept"):
         # "طفّيه" / "شغّله بعد نص ساعة": the device we were just talking about.
         r = assistant.parse_command(conn, site, f"{text} {focus['name']}")
         if r["items"]:
