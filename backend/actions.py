@@ -8,7 +8,7 @@ import calendar
 import json
 import time
 
-from backend import anomaly, billing, config, db, impact, nilm, policy
+from backend import anomaly, billing, config, db, impact, keep_on, nilm, policy
 
 # Approval statuses
 PENDING, APPROVED, REJECTED, EXPIRED, BLOCKED, CANCELLED = (
@@ -277,8 +277,15 @@ def set_goal(conn, site: str, text: str, bill_target_jd: float | None) -> dict:
     db.set_state(conn, f"plan:{site}", {
         "goal_id": goal["id"], "by": "rules", "steps": steps, "summary": summary,
         "intent": intent,
-        "focus": {"rooms": [r["id"] for r in intent["rooms"]], "kinds": intent["kinds"]},
+        "focus": {"rooms": [r["id"] for r in intent["rooms"]], "kinds": intent["kinds"],
+                  "protect": intent["protect"]},
     })
+    # A question that is already on the phone about a device the new goal protects is withdrawn.
+    waiting = pending_approval(conn, site)
+    if waiting and not waiting["turn_on"]:
+        asked_about = db.device(conn, site, waiting["device_id"])
+        if asked_about and keep_on.by_goal(conn, site, asked_about):
+            _close_pending(conn, site, CANCELLED)
     db.audit(conn, site, "T0", "agent", "goal_received",
              f"استلمت الهدف وقسّمته إلى {len(steps)} خطوات: " + " · ".join(steps),
              {"goal": text, "steps": steps, "intent": intent})

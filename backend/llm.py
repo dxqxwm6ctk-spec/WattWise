@@ -552,7 +552,8 @@ def chat_tools(device_ids: list[str]) -> list[dict]:
                           "required": ["items"], "additionalProperties": False}},
         {"name": "set_goal", "description": "Save the owner's energy goal for this month (changes no device).",
          "input_schema": {"type": "object",
-                          "properties": {"text_ar": {"type": "string"},
+                          "properties": {"text_ar": {"type": "string", "description": "The goal in the owner's own words. "
+                                                     "Keep every exception they said (e.g. لا تطفي مكيف غرفة النوم)."},
                                          "bill_target_jd": {"type": ["number", "null"]}},
                           "required": ["text_ar", "bill_target_jd"], "additionalProperties": False}},
         {"name": "cancel_goal", "description": "Cancel the current goal when the owner asks: the agent stops working on it and "

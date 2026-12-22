@@ -15,7 +15,7 @@ LLM is missing, late, broken or over budget.
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 
-from backend import actions, alerts, billing, config, connectivity, db, ev, forecast, goal, llm, nilm, policy, schedules, weather
+from backend import actions, alerts, billing, config, connectivity, db, ev, forecast, goal, keep_on, llm, nilm, policy, schedules, weather
 
 # Remembers what the agent is currently looking at, per site: {"device_id", "since"}
 _analyzing: dict[str, dict] = {}
@@ -62,6 +62,8 @@ def detect_waste(conn, site: str, now: float) -> list[dict]:
         if d["kind"] == "ev":   # a car charging in an empty garage is normal; handled by backend/ev.py
             continue
         if d["kind"] == "pump":   # the roof is always empty; a running pump is handled by backend/pump.py
+            continue
+        if keep_on.by_goal(conn, site, d):   # the owner said "don't switch this one off"
             continue
         empty_s = empty_for_seconds(conn, site, d["room"], now)
         if empty_s is None or empty_s < actions.empty_delay_s(conn, site):
