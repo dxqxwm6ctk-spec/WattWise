@@ -30,6 +30,9 @@
 #ifndef POWER_BEEP_W
 #define POWER_BEEP_W 0   // 0 = off
 #endif
+#ifndef LOADS_ON_NC
+#define LOADS_ON_NC false
+#endif
 
 // ---- pins (see firmware/pins.md) ----
 #define PZEM_RX_PIN 16
@@ -62,7 +65,8 @@ LiquidCrystal_I2C lcd(LCD_ADDR, 16, 2);
 // Desired relay states (true = load ON). Start in the normal state.
 bool lampOn = true, fanOn = true;
 bool approvalPending = false, agentStopped = false, alertBuzz = false;
-unsigned long lastOk = 0, lastSend = 0, lastMotion = 0, lastDht = 0;
+unsigned long lastOk = 0, lastSend = 0, lastMotion = 0, lastDht = 0, lastPrint = 0;
+bool serverOk = false;   // only used to print "Server OK" once
 float tempC = NAN, humidity = NAN;
 float lastPower = NAN;
 
@@ -87,8 +91,9 @@ void setupRelayPin(int pin) {
   pinMode(pin, RELAY_ACTIVE_LOW ? OUTPUT_OPEN_DRAIN : OUTPUT);
 }
 
-void writeRelay(int pin, bool on) {
-  bool level = RELAY_ACTIVE_LOW ? !on : on;
+void writeRelay(int pin, bool loadOn) {
+  bool relayOn = LOADS_ON_NC ? !loadOn : loadOn;   // on the NC screw, the load runs while the relay is released
+  bool level = RELAY_ACTIVE_LOW ? !relayOn : relayOn;
   digitalWrite(pin, level ? HIGH : LOW);   // open-drain HIGH = pin let go = relay OFF
 }
 
@@ -101,6 +106,64 @@ void backToNormal() {
   lampOn = true;
   fanOn = true;
   applyRelays();
+}
+
+// ---------- start-up checks (Serial Monitor, 115200) ----------
+bool i2cAnswers(byte addr) {
+  Wire.beginTransmission(addr);
+  return Wire.endTransmission() == 0;
+}
+
+// Prints every I2C address that answers. If the LCD is not at LCD_ADDR, tries the other usual one.
+void startLcd() {
+  int found = 0;
+  for (byte a = 1; a < 127; a++) {
+    if (i2cAnswers(a)) {
+      Serial.printf("I2C: found a device at 0x%02X\n", a);
+      found++;
+    }
+  }
+  byte addr = LCD_ADDR;
+  if (!i2cAnswers(addr)) {
+    byte other = addr == 0x27 ? 0x3F : 0x27;
+    if (i2cAnswers(other)) addr = other;
+  }
+  if (found == 0) Serial.println("LCD: NOT found. Check SDA=D21, SCL=D22, VCC=5V, GND.");
+  else if (!i2cAnswers(addr)) Serial.println("LCD: not at 0x27 or 0x3F. Put the address above in LCD_ADDR.");
+  else Serial.printf("LCD: OK at 0x%02X. Lit but no text? Turn the small blue screw on its back.\n", addr);
+  lcd = LiquidCrystal_I2C(addr, 16, 2);
+  lcd.init();
+  lcd.backlight();
+  lcd.print("WattWise lab");
+  lcd.setCursor(0, 1);
+  lcd.print("Starting...");
+}
+
+// Says which settings this board was flashed with. Never prints the password or the key.
+void printSettings() {
+  Serial.println("\n=== WattWise lab ===");
+  Serial.printf("Server: %s\n", SERVER_URL);
+  Serial.printf("Wi-Fi name: %s\n", WIFI_SSID);
+  Serial.printf("DEVICE_KEY: %s\n", strlen(DEVICE_KEY) > 0 ? "set" : "EMPTY (the online server will refuse the readings)");
+}
+
+// One line every 5 seconds to check the wiring without the dashboard.
+void printSensors() {
+  Serial.printf("temp=%.1f hum=%.0f light=%d motion=%d door=%s stop=%s lamp=%s fan=%s\n",
+                tempC, humidity, analogRead(LDR_PIN), digitalRead(PIR_PIN),
+                digitalRead(DOOR_PIN) == LOW ? "PRESSED" : "-", digitalRead(ESTOP_PIN) == LOW ? "PRESSED" : "-",
+                lampOn ? "on" : "off", fanOn ? "on" : "off");
+}
+
+void printServerResult(int code) {
+  if (code == 200) {
+    if (!serverOk) Serial.println("Server OK: readings are arriving");
+  } else if (code == 401) {
+    Serial.println("POST failed: 401 -> DEVICE_KEY is not the same as on Render");
+  } else {
+    Serial.printf("POST failed: %d -> check SERVER_URL and the internet (Render may need a minute to wake up)\n", code);
+  }
+  serverOk = code == 200;
 }
 
 // ---------- Wi-Fi ----------
@@ -120,7 +183,7 @@ void connectWifi() {
     Serial.printf("WiFi OK, IP %s\n", WiFi.localIP().toString().c_str());
     lcd.print(WiFi.localIP().toString());
   } else {
-    Serial.println("WiFi failed, will retry");
+    Serial.println("WiFi failed, will retry -> check the name, the password, and that it is 2.4 GHz");
     lcd.print("No WiFi");
   }
 }
@@ -136,7 +199,7 @@ bool sendReading(bool estopPressed) {
   if (isnan(p)) {
     // No answer from the PZEM: send the room sensors only, with no "meter".
     // The backend stores them, but with no meter data the agent takes no automatic action.
-    Serial.println("PZEM: no answer (sending sensors only)");
+    if (millis() - lastPrint >= 5000) Serial.println("PZEM: no answer (normal until the 220 V side is on)");
     lastPower = NAN;
   } else {
     lastPower = p;
@@ -165,7 +228,7 @@ bool sendReading(bool estopPressed) {
   http.addHeader("Content-Type", "application/json");
   int code = http.POST(body);
   http.end();
-  if (code != 200) Serial.printf("POST failed: %d\n", code);
+  printServerResult(code);
   return code == 200;
 }
 
@@ -221,6 +284,7 @@ void showStatus(bool online) {
 
 void setup() {
   Serial.begin(115200);
+  printSettings();
   // Relay pins: set the "normal" level before enabling the output, so nothing clicks at boot.
   setupRelayPin(RELAY_LAMP_PIN);
   setupRelayPin(RELAY_FAN_PIN);
@@ -236,9 +300,8 @@ void setup() {
   analogReadResolution(12);
   dht.begin();
   Wire.begin(21, 22);
-  lcd.init();
-  lcd.backlight();
-  lcd.print("WattWise lab");
+  startLcd();
+  delay(1500);   // time to read the start message
   tls.setInsecure();
   connectWifi();
   lastOk = millis();
@@ -269,5 +332,9 @@ void loop() {
       approvalPending = false;
     }
     showStatus(millis() - lastOk <= FAILSAFE_MS);
+    if (millis() - lastPrint >= 5000) {
+      printSensors();
+      lastPrint = millis();
+    }
   }
 }
