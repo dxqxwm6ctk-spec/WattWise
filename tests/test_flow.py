@@ -85,6 +85,37 @@ def test_approve_switches_off_and_meter_verifies(conn):
     assert d["signature_measured"] == 1
 
 
+def test_slow_relay_is_not_a_failed_check(conn):
+    """The real ESP32 sent one more old reading before it fetched the order: 0 W drop, then the real one."""
+    a = make_waste(conn)
+    actions.approve(conn, "home", a["id"])
+    actions.ingest(conn, reading(2500, bedroom_occupied=False, window=True))   # the relay has not moved yet
+    agent.tick(conn, "home")
+    assert db.device(conn, "home", "bedAc")["agent_off"] == actions.AGENT_OFF_UNVERIFIED   # still looking
+    conn.execute("UPDATE meter_readings SET ts=ts-5")
+    actions.ingest(conn, reading(1500, bedroom_occupied=False, window=True))
+    agent.tick(conn, "home")
+    assert db.device(conn, "home", "bedAc")["agent_off"] == actions.AGENT_OFF_VERIFIED
+
+
+def test_approval_between_two_slow_readings_still_knows_the_power_before(conn):
+    """A reading every 7-8 s: the last one can be 6 s old when the user presses Approve."""
+    a = make_waste(conn)
+    conn.execute("UPDATE meter_readings SET ts=ts-6")
+    actions.approve(conn, "home", a["id"])
+    assert db.one(conn.execute("SELECT * FROM approvals WHERE id=?", (a["id"],)))["power_before"] == 2500
+
+
+def test_no_drop_at_all_is_reported_after_the_wait(conn):
+    a = make_waste(conn)
+    actions.approve(conn, "home", a["id"])
+    actions.ingest(conn, reading(2500, bedroom_occupied=False, window=True))
+    conn.execute("UPDATE approvals SET decided_ts=decided_ts-? WHERE id=?", (config.VERIFY_GIVE_UP_S + 1, a["id"]))
+    agent._verify(conn, "home", time.time())
+    row = db.one(conn.execute("SELECT * FROM approvals WHERE id=?", (a["id"],)))
+    assert row["verified_ts"] and db.device(conn, "home", "bedAc")["agent_off"] == actions.AGENT_OFF_NONE
+
+
 def test_two_loads_off_together_do_not_spoil_a_known_signature(conn):
     """Lamp (18 W) and fan (53 W) off in the same moment must not make the lamp "71 W"."""
     db.set_device(conn, "home", "bedAc", signature_w=300, signature_measured=1)

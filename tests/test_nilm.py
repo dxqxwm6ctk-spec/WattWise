@@ -324,3 +324,14 @@ def test_ai_failure_falls_back_to_rules(conn, monkeypatch):
         assert s["status"] == "done" and s["by"] == "rules" and s["title"].startswith("غالبًا ")
     finally:
         llm.set_provider(None)
+
+
+def test_an_old_unknown_device_question_closes_by_itself(conn):
+    lab(conn, 85, 0.95)
+    lab(conn, 150, 0.9)
+    u = nilm.unknowns(conn, "lab")[-1]
+    assert u["status"] == "open" and db.get_state(conn, "chat_ctx:lab")
+    nilm.expire_old_questions(conn, "lab", u["ts"] + 60)
+    assert nilm.unknowns(conn, "lab")[-1]["status"] == "open"
+    nilm.expire_old_questions(conn, "lab", u["ts"] + nilm.UNKNOWN_OPEN_S + 1)
+    assert nilm.unknowns(conn, "lab")[-1]["status"] == "expired" and not db.get_state(conn, "chat_ctx:lab")

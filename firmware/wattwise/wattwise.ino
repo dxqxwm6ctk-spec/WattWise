@@ -74,6 +74,7 @@ bool lampOn = true, fanOn = true;
 bool approvalPending = false, agentStopped = false, alertBuzz = false;
 unsigned long lastOk = 0, lastSend = 0, lastMotion = 0, lastDht = 0, lastPrint = 0;
 bool serverOk = false;   // only used to print "Server OK" once
+unsigned long roundTripMs = 0;   // how long one "send + ask" took, printed to check the speed
 bool everOnline = false; // green LED only after the server really answered once
 float tempC = NAN, humidity = NAN;
 float lastPower = NAN;
@@ -82,13 +83,23 @@ float lastPower = NAN;
 // For the online copy (Render) SERVER_URL starts with https://. setInsecure() encrypts the traffic but
 // does not check the server certificate: simple and good enough for this student prototype.
 WiFiClientSecure tls;
+HTTPClient http;   // one for all requests: it keeps the connection open, so we do not wait for a new one each time
 
-void beginRequest(HTTPClient& http, const String& path) {
+void beginRequest(const String& path) {
   String url = String(SERVER_URL) + path;
   if (url.startsWith("https://")) http.begin(tls, url);
   else http.begin(url);
+  http.setReuse(true);
   http.setTimeout(8000);                                   // the cloud is slower than the laptop
   if (strlen(DEVICE_KEY) > 0) http.addHeader("X-Device-Key", DEVICE_KEY);
+}
+
+// The server may close a connection that we kept open. Then the first try fails at once: try once more.
+bool shouldRetry(int code) {
+  if (code >= 0) return false;
+  http.end();
+  tls.stop();                                  // never reuse a broken connection
+  return code != HTTPC_ERROR_READ_TIMEOUT;     // a slow server is not a closed connection: do not wait twice
 }
 
 // ---------- relays ----------
@@ -167,10 +178,10 @@ void lcdLine(int row, const char* text) {
 
 // One line every 5 seconds to check the wiring without the dashboard.
 void printSensors() {
-  Serial.printf("temp=%.1f hum=%.0f light=%d motion=%d door=%s stop=%s lamp=%s fan=%s\n",
+  Serial.printf("temp=%.1f hum=%.0f light=%d motion=%d door=%s stop=%s lamp=%s fan=%s server=%lums\n",
                 tempC, humidity, analogRead(LDR_PIN), digitalRead(PIR_PIN),
                 digitalRead(DOOR_PIN) == LOW ? "PRESSED" : "-", digitalRead(ESTOP_PIN) == LOW ? "PRESSED" : "-",
-                lampOn ? "on" : "off", fanOn ? "on" : "off");
+                lampOn ? "on" : "off", fanOn ? "on" : "off", roundTripMs);
 }
 
 void printServerResult(int code) {
@@ -332,10 +343,14 @@ bool sendReading(bool estopPressed) {
 
   String body;
   serializeJson(doc, body);
-  HTTPClient http;
-  beginRequest(http, "/api/readings");
-  http.addHeader("Content-Type", "application/json");
-  int code = http.POST(body);
+  int code = 0;
+  for (int attempt = 0; attempt < 2; attempt++) {
+    beginRequest("/api/readings");
+    http.addHeader("Content-Type", "application/json");
+    code = http.POST(body);
+    if (!shouldRetry(code)) break;
+  }
+  if (code > 0) http.getString();   // read the whole answer, or the connection cannot be used again
   http.end();
   printServerResult(code);
   return code == 200;
@@ -343,9 +358,12 @@ bool sendReading(bool estopPressed) {
 
 // ---------- backend -> relay states ----------
 bool pollCommands() {
-  HTTPClient http;
-  beginRequest(http, String("/api/sites/") + SITE + "/commands");
-  int code = http.GET();
+  int code = 0;
+  for (int attempt = 0; attempt < 2; attempt++) {
+    beginRequest(String("/api/sites/") + SITE + "/commands");
+    code = http.GET();
+    if (!shouldRetry(code)) break;
+  }
   if (code != 200) {
     http.end();
     Serial.printf("GET commands failed: %d\n", code);
@@ -416,6 +434,7 @@ void setup() {
   delay(1500);   // time to read the start message
   tls.setInsecure();
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);                // faster answers (we are on USB power)
   WiFi.setAutoReconnect(false);        // connectWifi() does the retries, so two attempts never overlap
   WiFi.onEvent(onWifiDisconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   connectWifi();
@@ -440,7 +459,9 @@ void loop() {
   if (now - lastSend >= SEND_EVERY_MS) {
     lastSend = now;
     connectWifi();
+    unsigned long started = millis();
     bool ok = WiFi.status() == WL_CONNECTED && sendReading(estop) && !estop && pollCommands();
+    roundTripMs = millis() - started;
     if (ok || (estop && WiFi.status() == WL_CONNECTED)) lastOk = millis();
     if (ok) everOnline = true;
     if (millis() - lastOk > FAILSAFE_MS) {

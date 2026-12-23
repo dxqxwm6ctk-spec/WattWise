@@ -107,3 +107,15 @@ def test_reset_puts_the_sockets_back(conn):
     actions.reset_demo(conn, "lab")
     assert db.device(conn, "lab", "fan")["relay_channel"] == 2
     assert all(d["relay_channel"] is None for d in db.devices(conn, "lab") if d["added"])
+
+
+def test_an_old_question_closes_by_itself(conn):
+    """On the real lab a week-old question was answered and saved an old 70 W as the lamp's signature."""
+    charger_in_fan_socket(conn)
+    s = swap.current(conn, "lab")
+    db.set_state(conn, "swap:lab", {**s, "ts": s["ts"] - swap.OPEN_FOR_S - 1})
+    before = db.device(conn, "lab", "fan")["signature_w"]
+    assert swap.current(conn, "lab") is None
+    with pytest.raises(actions.ActionError):
+        swap.dismiss(conn, "lab", s["id"])
+    assert db.device(conn, "lab", "fan")["signature_w"] == before

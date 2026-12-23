@@ -40,7 +40,9 @@ from backend import config, db, llm
 WINDOW = 3                 # readings per group (before / after)
 GAP_RESET_S = 5            # readings missing longer than this: start the buffer again
 CHANGE_WINDOW_S = 12       # a step this soon after a known device changed is explained by it
+CHANGE_WINDOW_REAL_S = 25  # same for the real ESP32: over the internet its relay and readings come later
 NOISY_TOL_W, NOISY_MIN_STEP_W = 45.0, 40.0   # simulator main meter (noise about +-20 W)
+UNKNOWN_OPEN_S = 3600      # "what is this device?" closes by itself after this long
 UNKNOWN_DEDUP_S = 120      # do not alert twice for the same unknown device
 NOISY_UNKNOWN_MIN_W = 100  # on the noisy main meter only big unknown devices are reported
 
@@ -240,7 +242,9 @@ def _track_device_changes(conn, site: str, now: float) -> list[dict]:
     """Remember when a known device was switched or its set point changed (by anyone)."""
     snap = db.get_state(conn, f"nilm_snap:{site}") or {}
     old = db.get_state(conn, f"nilm_changes:{site}") or []
-    changes = [c for c in old if now - c["ts"] < CHANGE_WINDOW_S]
+    simulated = config.load_sites()[site]["source"] == "simulator"
+    window = CHANGE_WINDOW_S if simulated else CHANGE_WINDOW_REAL_S
+    changes = [c for c in old if now - c["ts"] < window]
     new_snap, changed = {}, False
     for d in db.devices(conn, site):
         key = [d["is_on"], d["setpoint"]]
@@ -484,6 +488,18 @@ def _fridge_explains(conn, site: str, ev: dict) -> bool:
 
 def unknowns(conn, site: str) -> list[dict]:
     return db.get_state(conn, f"nilm_unknown:{site}") or []
+
+
+def expire_old_questions(conn, site: str, now: float) -> None:
+    """Close "what is this device?" questions nobody answered: the device may be long gone."""
+    items = unknowns(conn, site)
+    old = {u["id"] for u in items if u["status"] == "open" and now - u["ts"] > UNKNOWN_OPEN_S}
+    if not old:
+        return
+    db.set_state(conn, f"nilm_unknown:{site}", [{**u, "status": "expired"} if u["id"] in old else u for u in items])
+    ctx = db.get_state(conn, f"chat_ctx:{site}") or {}
+    if (ctx.get("unknown") or {}).get("id") in old:
+        db.set_state(conn, f"chat_ctx:{site}", None)   # the next chat message is not an answer to it
 
 
 def _unknown_on(conn, site: str, ev: dict, now: float) -> None:

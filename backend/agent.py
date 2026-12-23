@@ -117,6 +117,8 @@ def tick(conn, site: str, now: float | None = None) -> None:
     now = now or time.time()
     estop = actions.flag(conn, "estop", site)
 
+    nilm.expire_old_questions(conn, site, now)
+
     # 1. Silence is not consent.
     a = actions.pending_approval(conn, site)
     if a and policy.approval_expired(a["created_ts"], now):
@@ -392,9 +394,13 @@ def _verify(conn, site: str, now: float) -> None:
         if after is None:
             continue   # no fresh reading yet: an empty window would look like a huge drop
         drop = (a["power_before"] or 0.0) - after
+        waiting = d and not a["turn_on"] and d["agent_off"] == actions.AGENT_OFF_UNVERIFIED
+        confirmed = waiting and (drop > 0.5 * d["signature_w"] or (drop > 5 and not d["signature_measured"]))
+        if waiting and not confirmed and now - a["decided_ts"] < config.VERIFY_GIVE_UP_S:
+            continue   # the relay may not have moved yet (slow connection): look again next second
         conn.execute("UPDATE approvals SET power_after=?, verified_ts=? WHERE id=?", (after, now, a["id"]))
-        if d and not a["turn_on"] and d["agent_off"] == actions.AGENT_OFF_UNVERIFIED:
-            if drop > 0.5 * d["signature_w"] or (drop > 5 and not d["signature_measured"]):
+        if waiting:
+            if confirmed:
                 # NILM-lite: the measured step (watts + power factor) becomes the device's signature.
                 pf = _step_pf(conn, site, a, now, drop)
                 same_type = nilm.pf_matches(d["signature_pf"], pf)
