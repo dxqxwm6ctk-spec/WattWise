@@ -411,6 +411,10 @@ def approve(conn, site: str, approval_id: int) -> dict:
         raise ActionError(decision.reason_ar)
 
     before = power_now(conn, site, d["id"], 3)
+    if before is None:   # slow connection: nothing arrived in the last 3 s, so use the last reading if it is still fresh
+        last = db.latest_meter(conn, site)
+        if last and now - last["ts"] <= config.STALE_READING_S:
+            before = last["power_w"]
     conn.execute("UPDATE approvals SET status=?, decided_ts=?, power_before=? WHERE id=?",
                  (APPROVED, now, before, a["id"]))
     db.audit(conn, site, "OK", "human", "approved",

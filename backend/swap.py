@@ -29,7 +29,7 @@ from backend import config, db, llm, nilm
 
 SWAP_MIN_W = 12          # a mismatch must be at least this many watts...
 SWAP_REL = 0.4           # ...and this share of the expected watts (motors and chargers wobble)
-OPEN_FOR_S = 900         # one open question per socket; a new one after this long
+OPEN_FOR_S = 900         # an unanswered question closes after this long
 
 _jobs: dict[str, dict] = {}   # site -> the AI naming the new device (background thread)
 
@@ -37,7 +37,8 @@ _jobs: dict[str, dict] = {}   # site -> the AI naming the new device (background
 def current(conn, site: str) -> dict | None:
     """The open socket question for the UI, or None."""
     s = db.get_state(conn, f"swap:{site}")
-    return s if s and s.get("status") == "open" else None
+    # An old question closes by itself: an answer days later would save an old measurement.
+    return s if s and s.get("status") == "open" and time.time() - s["ts"] < OPEN_FOR_S else None
 
 
 def fits(d: dict, watts: float, pf: float | None) -> bool:

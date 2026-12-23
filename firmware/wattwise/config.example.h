@@ -19,6 +19,11 @@
 // From test 08: true if the relay LED turns on when the pin is LOW.
 #define RELAY_ACTIVE_LOW true
 
+// Which relay screw feeds the lamp and the fan? NO (normally open) = false, NC (normally closed) = true.
+// Symptom of the wrong value: "on" in the dashboard switches the real lamp off. Change this one, not
+// RELAY_ACTIVE_LOW: with false there, a 3.3 V pin may not release our 5 V relay board.
+#define LOADS_ON_NC false
+
 // Demo beep: the buzzer beeps while the PZEM measures this many watts or more. 0 = off.
 #define POWER_BEEP_W 20
 

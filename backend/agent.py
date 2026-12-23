@@ -15,7 +15,7 @@ LLM is missing, late, broken or over budget.
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 
-from backend import actions, alerts, billing, config, connectivity, db, ev, forecast, goal, keep_on, llm, nilm, policy, schedules, weather
+from backend import actions, alerts, billing, config, connectivity, db, ev, forecast, goal, keep_on, llm, nilm, policy, schedules, swap, weather
 
 # Remembers what the agent is currently looking at, per site: {"device_id", "since"}
 _analyzing: dict[str, dict] = {}
@@ -116,6 +116,8 @@ def _sensors_fresh(conn, site: str, now: float) -> bool:
 def tick(conn, site: str, now: float | None = None) -> None:
     now = now or time.time()
     estop = actions.flag(conn, "estop", site)
+
+    nilm.expire_old_questions(conn, site, now)
 
     # 1. Silence is not consent.
     a = actions.pending_approval(conn, site)
@@ -392,22 +394,36 @@ def _verify(conn, site: str, now: float) -> None:
         if after is None:
             continue   # no fresh reading yet: an empty window would look like a huge drop
         drop = (a["power_before"] or 0.0) - after
+        waiting = d and not a["turn_on"] and d["agent_off"] == actions.AGENT_OFF_UNVERIFIED
+        confirmed = waiting and (drop > 0.5 * d["signature_w"] or (drop > 5 and not d["signature_measured"]))
+        if waiting and not confirmed and now - a["decided_ts"] < config.VERIFY_GIVE_UP_S:
+            continue   # the relay may not have moved yet (slow connection): look again next second
         conn.execute("UPDATE approvals SET power_after=?, verified_ts=? WHERE id=?", (after, now, a["id"]))
-        if d and not a["turn_on"] and d["agent_off"] == actions.AGENT_OFF_UNVERIFIED:
-            if drop > 0.5 * d["signature_w"] or (drop > 5 and not d["signature_measured"]):
+        if waiting:
+            if confirmed:
                 # NILM-lite: the measured step (watts + power factor) becomes the device's signature.
                 pf = _step_pf(conn, site, a, now, drop)
                 same_type = nilm.pf_matches(d["signature_pf"], pf)
-                db.set_device(conn, site, d["id"], signature_w=round(drop), signature_measured=1,
-                              signature_pf=pf if pf is not None else d["signature_pf"],
-                              agent_off=actions.AGENT_OFF_VERIFIED)
+                # A drop far above the known signature means another load went off in the same
+                # moment (lamp 18 W + fan 53 W = 71 W): keep the known signature, do not learn the sum.
+                too_big = d["signature_measured"] and drop - d["signature_w"] > max(
+                    swap.SWAP_MIN_W, swap.SWAP_REL * d["signature_w"])
+                if too_big:
+                    pf = None
+                else:
+                    db.set_device(conn, site, d["id"], signature_w=round(drop), signature_measured=1,
+                                  signature_pf=pf if pf is not None else d["signature_pf"])
+                db.set_device(conn, site, d["id"], agent_off=actions.AGENT_OFF_VERIFIED)
                 pf_text = ""
                 if pf is not None:
                     pf_text = f" · PF {pf:.2f}، {nilm.load_type_ar(pf)}"
                     if same_type is False:
                         pf_text += f" (كان {d['signature_pf']:.2f}، ربما تغيّر الجهاز)"
                 db.audit(conn, site, "OK", "agent", "verified",
-                         f"العدّاد أكّد انخفاضًا ≈ {round(drop)} واط يطابق بصمة {d['name']}{pf_text}. "
+                         (f"العدّاد أكّد انخفاضًا ≈ {round(drop)} واط، وهو أكبر من بصمة {d['name']} "
+                          f"(≈ {round(d['signature_w'])} واط)، فقد انطفأ معه جهاز آخر. أبقيت البصمة كما هي. "
+                          if too_big else
+                          f"العدّاد أكّد انخفاضًا ≈ {round(drop)} واط يطابق بصمة {d['name']}{pf_text}. ")
                          + ("هذا تأجيل للشحن وليس توفيرًا، فلا يُحسب ضمن التوفير." if d["kind"] == "ev"
                             else "بدأ حساب التوفير المُقاس."),
                          {"before_w": round(a["power_before"] or 0), "after_w": round(after), "step_pf": pf})

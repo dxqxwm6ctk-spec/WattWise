@@ -74,6 +74,10 @@ ANALYZE_S = _env_float("ANALYZE_S", 2.5)
 # After an action, wait this long and then check the meter.
 VERIFY_AFTER_S = _env_float("VERIFY_AFTER_S", 3)
 
+# The real ESP32 can take several seconds to fetch the order and move the relay. If the meter
+# shows no drop yet, keep looking this long before saying "no drop".
+VERIFY_GIVE_UP_S = _env_float("VERIFY_GIVE_UP_S", 30)
+
 # After a rejection or timeout, do not ask again about the same device for this long.
 ASK_COOLDOWN_S = _env_float("ASK_COOLDOWN_S", 120)
 
