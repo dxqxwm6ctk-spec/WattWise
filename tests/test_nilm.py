@@ -1,5 +1,7 @@
 """Teach mode and NILM-lite: steps on the meter, guesses, the conversation, unknown devices."""
 
+import threading
+
 import pytest
 
 from backend import actions, config, db, llm, nilm, teach
@@ -287,11 +289,15 @@ def test_ai_names_the_unknown_device_and_ui_waits_for_it(conn, monkeypatch):
               "reason_ar": "قفزة صغيرة ≈ 9 واط بمعامل قدرة منخفض تشبه شاحن هاتف."}
     fake = FakeProvider(final=("submit_identification", answer), reads=("read_room", "list_known_devices"))
     llm.set_provider(fake)
+    may_answer = threading.Event()        # hold the fake AI back, or it can answer before we look
+    identify = llm.identify_device
+    monkeypatch.setattr(llm, "identify_device", lambda *a: may_answer.wait(5) and identify(*a))
     try:
         lab(conn, 85, 0.95)
         lab(conn, 150, 0.9)
         s = nilm.identify_state(conn, "lab")
         assert s["status"] == "identifying" and s.get("ai")       # the AI is thinking
+        may_answer.set()
         nilm._ai_jobs["lab"]["future"].result(timeout=5)
         nilm.collect_ai(conn, "lab")
         s = nilm.identify_state(conn, "lab")

@@ -85,6 +85,19 @@ def test_approve_switches_off_and_meter_verifies(conn):
     assert d["signature_measured"] == 1
 
 
+def test_two_loads_off_together_do_not_spoil_a_known_signature(conn):
+    """Found on the real lab: lamp (18 W) and fan (53 W) went off together and the lamp "became" 70 W."""
+    db.set_device(conn, "home", "bedAc", signature_w=300, signature_measured=1)
+    a = make_waste(conn)
+    actions.approve(conn, "home", a["id"])
+    actions.ingest(conn, reading(1500, bedroom_occupied=False, window=True))      # 1000 W less, not 300
+    conn.execute("UPDATE meter_readings SET ts=ts-10 WHERE id=(SELECT MIN(id) FROM meter_readings)")
+    agent.tick(conn, "home")
+    ac = db.device(conn, "home", "bedAc")
+    assert ac["agent_off"] == actions.AGENT_OFF_VERIFIED     # the drop is still confirmed
+    assert ac["signature_w"] == 300                          # but the sum is not learned
+
+
 def test_estop_cancels_and_restores(conn):
     a = make_waste(conn)
     actions.approve(conn, "home", a["id"])
