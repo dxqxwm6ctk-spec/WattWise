@@ -33,6 +33,13 @@
 #ifndef LOADS_ON_NC
 #define LOADS_ON_NC false
 #endif
+// Only needed when the lamp and the fan are wired differently: put these two lines in config.h.
+#ifndef LAMP_ON_NC
+#define LAMP_ON_NC LOADS_ON_NC
+#endif
+#ifndef FAN_ON_NC
+#define FAN_ON_NC LOADS_ON_NC
+#endif
 
 // ---- pins (see firmware/pins.md) ----
 #define PZEM_RX_PIN 16
@@ -92,15 +99,15 @@ void setupRelayPin(int pin) {
   pinMode(pin, RELAY_ACTIVE_LOW ? OUTPUT_OPEN_DRAIN : OUTPUT);
 }
 
-void writeRelay(int pin, bool loadOn) {
-  bool relayOn = LOADS_ON_NC ? !loadOn : loadOn;   // on the NC screw, the load runs while the relay is released
+void writeRelay(int pin, bool loadOn, bool onNc) {
+  bool relayOn = onNc ? !loadOn : loadOn;   // on the NC screw, the load runs while the relay is released
   bool level = RELAY_ACTIVE_LOW ? !relayOn : relayOn;
   digitalWrite(pin, level ? HIGH : LOW);   // open-drain HIGH = pin let go = relay OFF
 }
 
 void applyRelays() {
-  writeRelay(RELAY_LAMP_PIN, lampOn);
-  writeRelay(RELAY_FAN_PIN, fanOn);
+  writeRelay(RELAY_LAMP_PIN, lampOn, LAMP_ON_NC);
+  writeRelay(RELAY_FAN_PIN, fanOn, FAN_ON_NC);
 }
 
 void backToNormal() {
@@ -146,6 +153,16 @@ void printSettings() {
   Serial.printf("Server: %s\n", SERVER_URL);
   Serial.printf("Wi-Fi name: \"%s\" (%d letters)\n", WIFI_SSID, (int)strlen(WIFI_SSID));
   Serial.printf("DEVICE_KEY: %s\n", strlen(DEVICE_KEY) > 0 ? "set" : "EMPTY! Fill it in config.h, or the online server refuses the readings");
+  Serial.printf("Relay: active-low=%s, lamp on %s, fan on %s\n", RELAY_ACTIVE_LOW ? "true" : "FALSE (should be true)",
+                LAMP_ON_NC ? "NC" : "NO", FAN_ON_NC ? "NC" : "NO");
+}
+
+// Writes a full 16-letter LCD line, so nothing from the old text stays behind it.
+void lcdLine(int row, const char* text) {
+  char line[17];
+  snprintf(line, sizeof line, "%-16.16s", text);
+  lcd.setCursor(0, row);
+  lcd.print(line);
 }
 
 // One line every 5 seconds to check the wiring without the dashboard.
@@ -240,7 +257,7 @@ void explainWifiFailure(int reason) {
   }
   if (wifiFails % 5 == 1) {            // the full list only now and then
     Serial.println("  2.4 GHz networks the ESP32 can see:");
-    for (int i = 0; i < n && i < 12; i++) Serial.printf("    \"%s\"  %d dBm\n", WiFi.SSID(i).c_str(), WiFi.RSSI(i));
+    for (int i = 0; i < n && i < 12; i++) Serial.printf("    \"%s\"  %d dBm\n", WiFi.SSID(i).c_str(), (int)WiFi.RSSI(i));
   }
   WiFi.scanDelete();
 }
@@ -287,7 +304,11 @@ bool sendReading(bool estopPressed) {
   if (isnan(p)) {
     // No answer from the PZEM: send the room sensors only, with no "meter".
     // The backend stores them, but with no meter data the agent takes no automatic action.
-    if (millis() - lastPrint >= 5000) Serial.println("PZEM: no answer (normal until the 220 V side is on)");
+    if (millis() - lastPrint >= 5000) {
+      Serial.println("PZEM: no answer. Normal while the 220 V side is off.");
+      Serial.println("  220 V is on? Unplug it first, then check the small wires: 5V, GND, TX->D16, RX->D17.");
+      Serial.println("  Still nothing? The electrician checks for 220 V on the meter's L and N screws.");
+    }
     lastPower = NAN;
   } else {
     lastPower = p;
@@ -354,23 +375,23 @@ void showStatus(bool online) {
   // Optional demo beep: the PZEM measures POWER_BEEP_W watts or more (set in config.h, 0 = off).
   else if (POWER_BEEP_W > 0 && !isnan(lastPower) && lastPower >= POWER_BEEP_W) tone(BUZZER_PIN, 2000, 150);
 
-  lcd.setCursor(0, 0);
-  char line[17];
-  if (isnan(lastPower)) snprintf(line, sizeof line, "--- W %s       ", online ? "" : "OFF");
-  else snprintf(line, sizeof line, "%5.0fW %4.1fC    ", lastPower, isnan(tempC) ? 0.0 : tempC);
-  lcd.print(line);
-  lcd.setCursor(0, 1);
-  if (agentStopped) lcd.print("STOP: agent off ");
-  else if (WiFi.status() != WL_CONNECTED) {
-    snprintf(line, sizeof line, "%-16.16s", wifiProblem);
-    lcd.print(line);
-  }
-  else if (!online) lcd.print("No server: SAFE ");
-  else if (approvalPending) lcd.print("Approve on phone");
-  else if (alertBuzz) lcd.print("Warning: see app");
+  // Row 1: watts, temperature, humidity. "---" = the PZEM or the DHT11 gives no reading.
+  char watts[8] = "  ---", temp[8] = "--.-", hum[8] = "--", line[40];
+  if (!isnan(lastPower)) snprintf(watts, sizeof watts, "%5.0f", lastPower);
+  if (!isnan(tempC)) snprintf(temp, sizeof temp, "%4.1f", tempC);
+  if (!isnan(humidity)) snprintf(hum, sizeof hum, "%2.0f", humidity);
+  snprintf(line, sizeof line, "%sW %sC %s%%", watts, temp, hum);
+  lcdLine(0, line);
+
+  // Row 2: the most important message.
+  if (agentStopped) lcdLine(1, "STOP: agent off");
+  else if (WiFi.status() != WL_CONNECTED) lcdLine(1, wifiProblem);
+  else if (!online) lcdLine(1, "No server: SAFE");
+  else if (approvalPending) lcdLine(1, "Approve on phone");
+  else if (alertBuzz) lcdLine(1, "Warning: see app");
   else {
-    snprintf(line, sizeof line, "L:%s F:%s       ", lampOn ? "on " : "off", fanOn ? "on " : "off");
-    lcd.print(line);
+    snprintf(line, sizeof line, "L:%s F:%s", lampOn ? "on" : "off", fanOn ? "on" : "off");
+    lcdLine(1, line);
   }
 }
 
@@ -380,8 +401,7 @@ void setup() {
   // Relay pins: set the "normal" level before enabling the output, so nothing clicks at boot.
   setupRelayPin(RELAY_LAMP_PIN);
   setupRelayPin(RELAY_FAN_PIN);
-  writeRelay(RELAY_LAMP_PIN, true);
-  writeRelay(RELAY_FAN_PIN, true);
+  applyRelays();   // both loads start ON (normal)
   pinMode(PIR_PIN, INPUT);
   pinMode(DOOR_PIN, INPUT_PULLUP);
   pinMode(ESTOP_PIN, INPUT_PULLUP);
