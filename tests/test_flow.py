@@ -86,7 +86,7 @@ def test_approve_switches_off_and_meter_verifies(conn):
 
 
 def test_two_loads_off_together_do_not_spoil_a_known_signature(conn):
-    """Found on the real lab: lamp (18 W) and fan (53 W) went off together and the lamp "became" 70 W."""
+    """Lamp (18 W) and fan (53 W) off in the same moment must not make the lamp "71 W"."""
     db.set_device(conn, "home", "bedAc", signature_w=300, signature_measured=1)
     a = make_waste(conn)
     actions.approve(conn, "home", a["id"])
