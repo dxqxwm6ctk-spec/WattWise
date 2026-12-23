@@ -421,7 +421,7 @@ void loop() {
     lastSend = now;
     connectWifi();
     bool ok = WiFi.status() == WL_CONNECTED && sendReading(estop) && !estop && pollCommands();
-    if (ok || (estop && WiFi.status() == WL_CONNECTED)) lastOk = now;
+    if (ok || (estop && WiFi.status() == WL_CONNECTED)) lastOk = millis();
     if (ok) everOnline = true;
     if (millis() - lastOk > FAILSAFE_MS) {
       backToNormal();   // fail-safe: no server -> no agent decisions
