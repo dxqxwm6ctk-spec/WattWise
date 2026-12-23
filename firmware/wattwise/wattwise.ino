@@ -67,6 +67,7 @@ bool lampOn = true, fanOn = true;
 bool approvalPending = false, agentStopped = false, alertBuzz = false;
 unsigned long lastOk = 0, lastSend = 0, lastMotion = 0, lastDht = 0, lastPrint = 0;
 bool serverOk = false;   // only used to print "Server OK" once
+bool everOnline = false; // green LED only after the server really answered once
 float tempC = NAN, humidity = NAN;
 float lastPower = NAN;
 
@@ -143,8 +144,8 @@ void startLcd() {
 void printSettings() {
   Serial.println("\n=== WattWise lab ===");
   Serial.printf("Server: %s\n", SERVER_URL);
-  Serial.printf("Wi-Fi name: %s\n", WIFI_SSID);
-  Serial.printf("DEVICE_KEY: %s\n", strlen(DEVICE_KEY) > 0 ? "set" : "EMPTY (the online server will refuse the readings)");
+  Serial.printf("Wi-Fi name: \"%s\" (%d letters)\n", WIFI_SSID, (int)strlen(WIFI_SSID));
+  Serial.printf("DEVICE_KEY: %s\n", strlen(DEVICE_KEY) > 0 ? "set" : "EMPTY! Fill it in config.h, or the online server refuses the readings");
 }
 
 // One line every 5 seconds to check the wiring without the dashboard.
@@ -167,24 +168,111 @@ void printServerResult(int code) {
 }
 
 // ---------- Wi-Fi ----------
+volatile int wifiReason = 0;           // why the last attempt failed (a code from the ESP32 Wi-Fi driver)
+const char* wifiProblem = "Connecting...";   // short text for the LCD (max 16 letters)
+int wifiFails = 0;
+
+void onWifiDisconnected(WiFiEvent_t event, WiFiEventInfo_t info) {
+  int reason = info.wifi_sta_disconnected.reason;
+  if (reason != WIFI_REASON_ASSOC_LEAVE) wifiReason = reason;   // ASSOC_LEAVE = we stopped it ourselves
+}
+
+bool wifiSettingsFilled() {
+  return strlen(WIFI_SSID) > 0 && strcmp(WIFI_SSID, "your-wifi-name") != 0
+      && strcmp(WIFI_PASSWORD, "your-wifi-password") != 0;
+}
+
+// The emergency stop button must keep working while we wait for the Wi-Fi.
+void waitSafely(unsigned long ms) {
+  unsigned long start = millis();
+  while (millis() - start < ms) {
+    if (digitalRead(ESTOP_PIN) == LOW) backToNormal();
+    delay(20);
+  }
+}
+
+// Looks for our network, prints the names it sees, and says in plain words what is wrong.
+void explainWifiFailure(int reason) {
+  bool wrongPassword = reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || reason == WIFI_REASON_HANDSHAKE_TIMEOUT
+                    || reason == WIFI_REASON_AUTH_FAIL || reason == WIFI_REASON_AUTH_EXPIRE;
+  WiFi.scanNetworks(true);             // true = in the background
+  int n = WIFI_SCAN_RUNNING;
+  unsigned long start = millis();
+  while (n == WIFI_SCAN_RUNNING && millis() - start < 8000) {
+    waitSafely(100);
+    n = WiFi.scanComplete();
+  }
+  String wanted = WIFI_SSID, similar = "";
+  int best = -1;                       // our network with the strongest signal
+  for (int i = 0; i < n; i++) {
+    String name = WiFi.SSID(i), a = name, b = wanted;
+    a.trim();
+    b.trim();
+    if (name == wanted) {
+      if (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best)) best = i;
+    } else if (a.length() > 0 && a.equalsIgnoreCase(b)) {
+      similar = name;                  // same letters, but capitals or spaces are different
+    }
+  }
+
+  Serial.printf("WiFi failed (code %d). Looking for \"%s\":\n", reason, WIFI_SSID);
+  if (n < 0) {
+    Serial.println("  -> the scan did not work, will try again");
+    wifiProblem = wrongPassword ? "Wrong password?" : "WiFi failed";
+  } else if (best < 0 && similar.length() > 0) {
+    Serial.printf("  -> NOT found, but \"%s\" is here. Copy the name exactly (capitals and spaces).\n", similar.c_str());
+    wifiProblem = "Check WiFi name";
+  } else if (best < 0) {
+    Serial.println("  -> NOT found. Wrong name, too far, or a 5 GHz network (the ESP32 needs 2.4 GHz).");
+    wifiProblem = "Name not found";
+  } else {
+    int signal = WiFi.RSSI(best);
+    Serial.printf("  -> found, signal %d dBm (%s)\n", signal, signal > -75 ? "good" : "weak, move closer");
+    if (WiFi.encryptionType(best) == WIFI_AUTH_WPA2_ENTERPRISE) {
+      Serial.println("  -> it asks for a user name (university type). Use a phone hotspot instead.");
+      wifiProblem = "Use a hotspot";
+    } else if (wrongPassword) {
+      Serial.println("  -> the password is probably wrong. Check WIFI_PASSWORD (capitals count).");
+      wifiProblem = "Wrong password?";
+    } else {
+      wifiProblem = signal > -75 ? "WiFi refused us" : "Weak signal";
+    }
+  }
+  if (wifiFails % 5 == 1) {            // the full list only now and then
+    Serial.println("  2.4 GHz networks the ESP32 can see:");
+    for (int i = 0; i < n && i < 12; i++) Serial.printf("    \"%s\"  %d dBm\n", WiFi.SSID(i).c_str(), WiFi.RSSI(i));
+  }
+  WiFi.scanDelete();
+}
+
 void connectWifi() {
   if (WiFi.status() == WL_CONNECTED) return;
-  WiFi.mode(WIFI_STA);
+  if (!wifiSettingsFilled()) {
+    if (wifiFails++ % 10 == 0) Serial.println("STOP: fill in WIFI_SSID and WIFI_PASSWORD in config.h, save (Ctrl+S), upload again.");
+    wifiProblem = "Fill config.h";
+    return;
+  }
+  // Stop the old attempt completely, or the driver says "sta is connecting, cannot set config".
+  WiFi.disconnect();
+  waitSafely(300);
+  wifiReason = 0;
+  Serial.printf("WiFi: connecting to \"%s\"...\n", WIFI_SSID);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   lcd.clear();
   lcd.print("WiFi...");
   unsigned long start = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - start < 10000) {
-    delay(250);
-    if (digitalRead(ESTOP_PIN) == LOW) backToNormal();
-  }
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 15000) waitSafely(200);
   lcd.clear();
   if (WiFi.status() == WL_CONNECTED) {
+    wifiFails = 0;
     Serial.printf("WiFi OK, IP %s\n", WiFi.localIP().toString().c_str());
     lcd.print(WiFi.localIP().toString());
   } else {
-    Serial.println("WiFi failed, will retry -> check the name, the password, and that it is 2.4 GHz");
-    lcd.print("No WiFi");
+    int reason = wifiReason;
+    wifiFails++;
+    WiFi.disconnect();                 // a scan is refused while still connecting
+    waitSafely(300);
+    explainWifiFailure(reason);
   }
 }
 
@@ -273,6 +361,10 @@ void showStatus(bool online) {
   lcd.print(line);
   lcd.setCursor(0, 1);
   if (agentStopped) lcd.print("STOP: agent off ");
+  else if (WiFi.status() != WL_CONNECTED) {
+    snprintf(line, sizeof line, "%-16.16s", wifiProblem);
+    lcd.print(line);
+  }
   else if (!online) lcd.print("No server: SAFE ");
   else if (approvalPending) lcd.print("Approve on phone");
   else if (alertBuzz) lcd.print("Warning: see app");
@@ -303,6 +395,9 @@ void setup() {
   startLcd();
   delay(1500);   // time to read the start message
   tls.setInsecure();
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(false);        // connectWifi() does the retries, so two attempts never overlap
+  WiFi.onEvent(onWifiDisconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   connectWifi();
   lastOk = millis();
 }
@@ -327,11 +422,12 @@ void loop() {
     connectWifi();
     bool ok = WiFi.status() == WL_CONNECTED && sendReading(estop) && !estop && pollCommands();
     if (ok || (estop && WiFi.status() == WL_CONNECTED)) lastOk = now;
+    if (ok) everOnline = true;
     if (millis() - lastOk > FAILSAFE_MS) {
       backToNormal();   // fail-safe: no server -> no agent decisions
       approvalPending = false;
     }
-    showStatus(millis() - lastOk <= FAILSAFE_MS);
+    showStatus(everOnline && WiFi.status() == WL_CONNECTED && millis() - lastOk <= FAILSAFE_MS);
     if (millis() - lastPrint >= 5000) {
       printSensors();
       lastPrint = millis();
