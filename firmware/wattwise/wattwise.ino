@@ -10,14 +10,13 @@
 //   - No answer from the backend for FAILSAFE_MS: relays go back to NORMAL.
 //   - "NORMAL" = both loads ON (that is how the room works without the agent).
 //
-// Libraries: ArduinoJson (v7), PZEM004Tv30, DHT sensor library, LiquidCrystal I2C.
+// Libraries: ArduinoJson (v7), DHT sensor library, LiquidCrystal I2C.
 // Before uploading: copy config.example.h to config.h and fill it in.
 
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
-#include <PZEM004Tv30.h>
 #include <DHT.h>
 #include <Wire.h>
 #include <LiquidCrystal_I2C.h>
@@ -65,7 +64,55 @@ const unsigned long SEND_EVERY_MS = 1000;
 const unsigned long FAILSAFE_MS = 15000;      // same idea as STALE_READING_S in the backend
 const unsigned long PIR_HOLD_MS = 60000;      // "occupied" stays true for 1 min after the last motion
 
-PZEM004Tv30 pzem(Serial2, PZEM_RX_PIN, PZEM_TX_PIN);
+
+// ---------- PZEM meter ----------
+// We ask the PZEM directly (Modbus), the same way as firmware test 14. The PZEM004Tv30 library
+// waits only 100 ms for the answer; here we wait up to PZEM_WAIT_MS.
+const unsigned long PZEM_WAIT_MS = 500;
+struct PzemReading {
+  float volts, amps, watts, kwh, hertz, pf;
+};
+int pzemBytes = 0;   // how many bytes came back last time (0 = silence)
+
+uint16_t pzemCrc(const uint8_t* data, int len) {
+  uint16_t crc = 0xFFFF;
+  for (int i = 0; i < len; i++) {
+    crc ^= data[i];
+    for (int b = 0; b < 8; b++) crc = (crc & 1) ? (crc >> 1) ^ 0xA001 : crc >> 1;
+  }
+  return crc;
+}
+
+// 32-bit values arrive low word first.
+uint32_t pzemLong(const uint8_t* p) {
+  return ((uint32_t)p[2] << 24) | ((uint32_t)p[3] << 16) | ((uint32_t)p[0] << 8) | p[1];
+}
+
+// true = a complete, correct answer.
+bool readPzem(PzemReading& out) {
+  uint8_t ask[8] = {0xF8, 0x04, 0x00, 0x00, 0x00, 0x0A, 0, 0};
+  uint16_t crc = pzemCrc(ask, 6);
+  ask[6] = crc & 0xFF;
+  ask[7] = crc >> 8;
+  while (Serial2.available()) Serial2.read();   // forget old bytes
+  Serial2.write(ask, 8);
+
+  uint8_t got[25];
+  pzemBytes = 0;
+  unsigned long started = millis();
+  while (pzemBytes < 25 && millis() - started < PZEM_WAIT_MS) {
+    if (Serial2.available()) got[pzemBytes++] = Serial2.read();
+    else delay(1);
+  }
+  if (pzemBytes != 25 || pzemCrc(got, 23) != (uint16_t)(got[23] | (got[24] << 8))) return false;
+  out.volts = ((got[3] << 8) | got[4]) / 10.0;
+  out.amps = pzemLong(got + 5) / 1000.0;
+  out.watts = pzemLong(got + 9) / 10.0;
+  out.kwh = pzemLong(got + 13) / 1000.0;
+  out.hertz = ((got[17] << 8) | got[18]) / 10.0;
+  out.pf = ((got[19] << 8) | got[20]) / 100.0;
+  return true;
+}
 DHT dht(DHT_PIN, DHT11);
 LiquidCrystal_I2C lcd(LCD_ADDR, 16, 2);
 
@@ -311,25 +358,24 @@ bool sendReading(bool estopPressed) {
   doc["source"] = "device";
   doc["estop_pressed"] = estopPressed;
 
-  float p = pzem.power();
-  if (isnan(p)) {
+  PzemReading pzem;
+  if (!readPzem(pzem)) {
     // No answer from the PZEM: send the room sensors only, with no "meter".
     // The backend stores them, but with no meter data the agent takes no automatic action.
     if (millis() - lastPrint >= 5000) {
-      Serial.println("PZEM: no answer. Normal while the 220 V side is off.");
-      Serial.println("  220 V is on? Unplug it first, then check the small wires: 5V, GND, TX->D16, RX->D17.");
-      Serial.println("  Still nothing? The electrician checks for 220 V on the meter's L and N screws.");
+      Serial.printf("PZEM: no answer (%d bytes). Normal while the 220 V side is off.\n", pzemBytes);
+      Serial.println("  220 V is on? The electrician checks the L and N screws on the meter, with the plug out.");
     }
     lastPower = NAN;
   } else {
-    lastPower = p;
+    lastPower = pzem.watts;
     JsonObject meter = doc["meter"].to<JsonObject>();
-    meter["power_w"] = p;
-    meter["energy_kwh"] = pzem.energy();
-    meter["voltage_v"] = pzem.voltage();
-    meter["current_a"] = pzem.current();
-    meter["freq_hz"] = pzem.frequency();
-    meter["pf"] = pzem.pf();  // power factor: helps tell the lamp from the fan
+    meter["power_w"] = pzem.watts;
+    meter["energy_kwh"] = pzem.kwh;
+    meter["voltage_v"] = pzem.volts;
+    meter["current_a"] = pzem.amps;
+    meter["freq_hz"] = pzem.hertz;
+    meter["pf"] = pzem.pf;  // power factor: helps tell the lamp from the fan
   }
 
   JsonObject room = doc["rooms"].to<JsonArray>().add<JsonObject>();
@@ -428,6 +474,7 @@ void setup() {
   pinMode(LED_YELLOW, OUTPUT);
   pinMode(LED_RED, OUTPUT);
   analogReadResolution(12);
+  Serial2.begin(9600, SERIAL_8N1, PZEM_RX_PIN, PZEM_TX_PIN);
   dht.begin();
   Wire.begin(21, 22);
   startLcd();
