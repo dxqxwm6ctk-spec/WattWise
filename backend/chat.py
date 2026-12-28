@@ -16,6 +16,7 @@ How a message is understood:
   - "keep my bill under 25 JD"       -> actions.set_goal
   - "how much did I save?"           -> measured savings only
   - "weekly report"                  -> links to the report
+  - an attached bill (photo or PDF)  -> bill_reader.from_photo (say_file below)
   - anything else                    -> a short help text with ready-made questions
 
 Nothing here switches a device. A plan waits for the owner's "yes" (confirm),
@@ -28,7 +29,7 @@ import json
 import re
 import time
 
-from backend import actions, assistant, db, forecast, llm, schedules, state, weather
+from backend import actions, assistant, bill_reader, db, forecast, llm, schedules, state, weather
 from backend.actions import ActionError, require_site
 from backend.assistant import norm
 
@@ -39,9 +40,10 @@ AGENT_LOOKBACK_S = 24 * 3600   # the agent's own messages (approvals, warnings) 
 # ---------- storage ----------
 
 
-def _add(conn, site: str, role: str, kind: str, text: str, data: dict | None = None) -> int:
+def _add(conn, site: str, role: str, kind: str, text: str, data: dict | None = None,
+         ts: float | None = None) -> int:
     cur = conn.execute("INSERT INTO assistant_chat (site, ts, role, kind, text, data) VALUES (?,?,?,?,?,?)",
-                       (site, time.time(), role, kind, text, json.dumps(data or {}, ensure_ascii=False)))
+                       (site, ts or time.time(), role, kind, text, json.dumps(data or {}, ensure_ascii=False)))
     return cur.lastrowid
 
 
@@ -168,6 +170,35 @@ def say(conn, site: str, text: str) -> dict:
     first = _add(conn, site, "user", "text", text)
     _answer(conn, site, text)
     return {"messages": [m for m in _stored(conn, site) if int(m["id"][1:]) >= first]}
+
+
+def say_file(conn, site: str, file_b64: str) -> dict:
+    """The owner attached a bill (photo or PDF). Reads it and answers with the analysis; the file is never stored."""
+    require_site(site)
+    sent = time.time()
+    # Read first, write after: reading can take a minute, and a write here would lock the
+    # database for the meter readings that keep coming in.
+    r = bill_reader.from_photo(conn, site, file_b64)
+    first = _add(conn, site, "user", "file", "أرسلت فاتورة", ts=sent)
+    if r.get("needs_manual"):
+        _reply(conn, site, "text", r["message"], {"open_bill": True}, ["ليش فاتورتي هيك؟"])
+    else:
+        _bill_message(conn, site, r)
+    return {"messages": [m for m in _stored(conn, site) if int(m["id"][1:]) >= first]}
+
+
+def _bill_message(conn, site: str, r: dict) -> int:
+    b = r["bill"]
+    parts = [f"{b['kwh']:g} ك.و.س" if b["kwh"] is not None else None,
+             f"{b['days']} يوم" if b["days"] else None,
+             f"{b['amount_jod']:g} دينار" if b["amount_jod"] is not None else None]
+    read = "، ".join(p for p in parts if p)
+    text = f"قرأت فاتورتك: {read}." if read else "شفت الفاتورة، بس الأرقام مش واضحة فيها. صوّرها أقرب وبإضاءة أحسن."
+    sugg = ["ليش فاتورتي هيك؟", "شو الشغّال هلّق؟"]
+    if b["amount_jod"] and b["amount_jod"] * 0.85 >= 5:
+        sugg.insert(0, f"بدي فاتورتي تحت {_arabic_digits(int(b['amount_jod'] * 0.85))} دينار")
+    return _reply(conn, site, "bill", text,
+                  {k: r[k] for k in ("bill", "explanation", "checks", "ideas", "note")}, sugg)
 
 
 def _answer(conn, site: str, text: str) -> None:
@@ -387,6 +418,8 @@ def _history_for_model(conn, site: str) -> list[dict]:
         if m["kind"] == "plan":
             x["plan"] = {"state": d.get("state"), "items": [f"{i['label']} ({'مسموح' if i['ok'] else 'مرفوض: ' + i['why']})"
                                                            for i in d.get("items", [])]}
+        elif m["kind"] == "bill":
+            x["bill_from_file"] = {k: d.get(k) for k in ("bill", "explanation", "checks", "ideas")}
         elif m["kind"] == "approval":
             x["approval_request"] = {"status": d.get("status"), "reason": d.get("reason")}
         elif m["kind"] == "alert":

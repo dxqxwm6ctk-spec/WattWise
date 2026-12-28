@@ -211,6 +211,11 @@ class ChatText(BaseModel):
     text: str = Field(max_length=300)
 
 
+class ChatFile(BaseModel):
+    # base64 of a bill photo or PDF (a data: URL is fine). Read once, never saved.
+    file_b64: str = Field(max_length=6_000_000)
+
+
 class Command(BaseModel):
     text: str = Field(max_length=300)
 
@@ -549,6 +554,12 @@ def get_chat(site: str):
 @app.post("/api/sites/{site}/chat")
 def post_chat(site: str, body: ChatText):
     return _run(chat.say, site, body.text)
+
+
+@app.post("/api/sites/{site}/chat/file")
+def post_chat_file(site: str, body: ChatFile):
+    """The owner attached a bill (photo or PDF) in the chat. It is read, answered, and not stored."""
+    return _run(chat.say_file, site, body.file_b64)
 
 
 @app.post("/api/sites/{site}/chat/new")

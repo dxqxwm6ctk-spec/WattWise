@@ -726,7 +726,7 @@ function billPanel() {
     <span class="panel-title">حلّل فاتورتك</span>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <label class="btn btn-quiet btn-sm" style="${noPhoto ? 'opacity:.5;pointer-events:none' : ''}">
-        ${b.busy ? 'جارٍ القراءة…' : 'ارفع صورة'}<input id="bill-file" type="file" accept="image/*" hidden></label>
+        ${b.busy ? 'جارٍ القراءة…' : 'ارفع صورة أو PDF'}<input id="bill-file" type="file" accept="image/*,application/pdf" hidden></label>
       <button class="btn btn-quiet btn-sm" data-act="bill-toggle-manual">أدخل الأرقام يدويًا</button>
     </div>
     ${noPhoto ? `<div class="note" style="color:var(--warn)">${esc(b.status.reason_ar)}</div>` : ''}

@@ -25,6 +25,10 @@ class ProviderError(Exception):
     """The provider could not give a usable answer (network, API error, refusal...)."""
 
 
+class BadFileError(ProviderError):
+    """The API refused this one file (damaged, unsupported). The provider itself is still up."""
+
+
 @dataclass
 class RunResult:
     final_tool: str | None = None       # name of the "final" tool the model called
@@ -44,7 +48,7 @@ class Provider:
         raise NotImplementedError
 
     def read_image(self, system: str, prompt: str, image_b64: str, media_type: str, schema: dict) -> tuple[dict, RunResult]:
-        """Look at one image and answer with JSON that matches `schema` (used by the bill reader)."""
+        """Look at one image or PDF and answer with JSON that matches `schema` (used by the bill reader)."""
         raise NotImplementedError
 
 
@@ -103,13 +107,15 @@ class AnthropicProvider(Provider):
         raise ProviderError("too_many_rounds")
 
     def read_image(self, system, prompt, image_b64, media_type, schema):
+        # A PDF is sent as a "document" block, a photo as an "image" block.
+        block = "document" if media_type == "application/pdf" else "image"
         try:
             r = self.client.with_options(timeout=config.LLM_VISION_TIMEOUT_S).beta.messages.create(
                 model=self.model,
                 max_tokens=8000,
                 system=system,
                 messages=[{"role": "user", "content": [
-                    {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": image_b64}},
+                    {"type": block, "source": {"type": "base64", "media_type": media_type, "data": image_b64}},
                     {"type": "text", "text": prompt},
                 ]}],
                 # The answer must be JSON that matches the schema (structured outputs).
@@ -117,6 +123,8 @@ class AnthropicProvider(Provider):
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
             )
+        except self._anthropic.BadRequestError as e:
+            raise BadFileError("bad_file") from e   # Claude is fine, this file is not
         except self._anthropic.APIError as e:
             raise ProviderError(f"{type(e).__name__}") from e
         result = RunResult(input_tokens=r.usage.input_tokens or 0, output_tokens=r.usage.output_tokens or 0)
@@ -505,6 +513,9 @@ CHAT_SYSTEM = (
     "If an approval request from the agent is waiting, tell the owner to answer it with the buttons on its card. "
     "You may call set_goal when the owner states an energy or bill goal, and cancel_goal when they ask to cancel or stop "
     "the goal. Use show_report when they ask for a report. "
+    "The owner can attach a photo or a PDF of the electricity bill with the + button. A message with bill_from_file holds "
+    "the numbers already read from that bill and the code's checks: use them when the owner asks about that bill, and keep "
+    "them apart from read_bill, which is what the meter measures this month. You never see the file itself. "
     "The conversation may refer to earlier messages (for example: turn it off) - use the history to know which device. "
     "Only help with this building's electricity, devices, comfort and bill; for anything else say kindly that you only "
     "help with energy here. Say when data is simulated (data_source=simulator) if it matters. "

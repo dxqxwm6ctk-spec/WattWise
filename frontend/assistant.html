@@ -7,7 +7,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/dashboard.css?v=12">
-<link rel="stylesheet" href="css/assistant.css?v=1">
+<link rel="stylesheet" href="css/assistant.css?v=2">
 </head>
 <body>
 <!-- The assistant chat: talk to WattWise like a messaging app. Same API and rules as the phone app. -->
@@ -51,7 +51,8 @@
       <div class="chat-foot">
         <div class="chat-chips" id="chips"></div>
         <form class="chat-box" id="chat-form" autocomplete="off">
-          <button type="button" class="chat-ib" data-act="new-chat" title="محادثة جديدة" aria-label="محادثة جديدة">
+          <input type="file" id="chat-file" accept="image/*,application/pdf" hidden>
+          <button type="button" class="chat-ib" data-act="attach" title="أرفق صورة الفاتورة أو ملف PDF" aria-label="أرفق صورة الفاتورة أو ملف PDF">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
           <textarea id="chat-text" rows="1" maxlength="300" placeholder="اكتب لـ WattWise…" aria-label="رسالتك"></textarea>
           <button type="button" class="chat-ib" id="mic" data-act="mic" title="تحدّث" aria-label="تحدّث">
@@ -65,7 +66,7 @@
   </main>
 </div>
 <div class="toast" id="toast"></div>
-<script src="js/common.js?v=9"></script>
-<script src="js/assistant.js?v=2"></script>
+<script src="js/common.js?v=10"></script>
+<script src="js/assistant.js?v=3"></script>
 </body>
 </html>

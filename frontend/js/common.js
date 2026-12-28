@@ -198,8 +198,22 @@ const WW = (() => {
       img.src = url;
     });
   }
+  // A bill to upload: a photo (made smaller first) or a PDF (sent as it is), as a data: URL.
+  const MAX_FILE = 3_500_000;   // same limit as the server
+  function fileData(file) {
+    const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    if (!pdf) return shrinkPhoto(file);
+    if (file.size > MAX_FILE) return Promise.reject(new Error('الملف كبير جدًا (الحد ٣٫٥ ميغا). أرسل صورة للفاتورة.'));
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(new Error('تعذّر فتح الملف.'));
+      r.readAsDataURL(file);
+    });
+  }
+
   const billStatus = () => api('GET', '/api/bill/status');
-  const billPhoto = async file => post('/bill/photo', { image_b64: await shrinkPhoto(file) });
+  const billPhoto = async file => post('/bill/photo', { image_b64: await fileData(file) });
   const billManual = m => post('/bill/manual', {
     kwh: Number(m.kwh), days: m.days ? Number(m.days) : null, amount_jod: m.amount ? Number(m.amount) : null });
 
@@ -219,5 +233,5 @@ const WW = (() => {
   }
 
   return { site, api, getState, post, render, esc, fmt, gauge, odometer, goalSteps, agentLabel, onAction, identify, swapCard, swapActions,
-           billStatus, billPhoto, billManual, micError };
+           fileData, billStatus, billPhoto, billManual, micError };
 })();
