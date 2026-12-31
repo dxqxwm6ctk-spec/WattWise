@@ -19,6 +19,7 @@ import 'screens/devices_screen.dart';
 import 'screens/safety_screen.dart';
 import 'screens/schedule_screen.dart';
 import 'screens/scan_screen.dart';
+import 'server_choice.dart';
 import 'splash.dart';
 import 'theme.dart';
 
@@ -56,6 +57,10 @@ class RootPage extends StatefulWidget {
 
 class _RootPageState extends State<RootPage> {
   static const _urlKey = 'server_url';
+  // The owner's own choice ('online' or 'local'), missing until they pick one, and the
+  // last local address, so going back to the laptop is one tap.
+  static const _modeKey = 'server_mode';
+  static const _localKey = 'local_url';
   // Which site the app shows (home = simulated house, lab = the real ESP32 room) and,
   // for the online copy, the key that lets this phone switch the real lab devices.
   static const _siteKey = 'site';
@@ -67,8 +72,7 @@ class _RootPageState extends State<RootPage> {
   // so the owner's own build can switch the real lab without typing the key. Never written in the code.
   // A key typed in the "الأمان" tab wins over it.
   static const _builtInControlKey = String.fromEnvironment('WATTWISE_CONTROL_KEY');
-  // What the "where is the server?" dialog can return besides a typed address.
-  static const _choiceSearch = '#search';
+  // What the "which server?" sheet can return besides an address.
   static const _choiceScan = '#scan';
   // The online server on Render. It runs in the cloud, so the app works from
   // anywhere without the laptop. On the free plan it sleeps after about 15 minutes
@@ -91,12 +95,21 @@ class _RootPageState extends State<RootPage> {
   // Failed tries before the first screen; after a few, we ask where the server is.
   int failedTries = 0;
   bool askedAfterFailures = false;
+  // The server sheet is open (never open two).
+  bool asking = false;
+  // Grows each time a server is chosen, so a slow start-up search never overrides the owner's choice.
+  int choice = 0;
+  // Still on the splash after a few seconds: offer to change the server.
+  bool splashSlow = false;
 
   @override
   void initState() {
     super.initState();
     Future.delayed(const Duration(milliseconds: 700), () {
       if (mounted) setState(() => splashMinDone = true);
+    });
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted) setState(() => splashSlow = true);
     });
     Notifier.instance.onOpened = _onNotificationOpened;
     Notifier.instance.init();
@@ -112,6 +125,21 @@ class _RootPageState extends State<RootPage> {
   Future<void> _loadServer() async {
     final prefs = await SharedPreferences.getInstance();
     var url = prefs.getString(_urlKey);
+    final mine = choice;
+    bool overtaken() => !mounted || choice != mine;
+    // The owner picked a server: use that one only. If it does not answer, ask; never switch silently.
+    final mode = kIsWeb ? null : prefs.getString(_modeKey);
+    if (mode == 'online') {
+      final ok = await waitForWattWise(_cloudServer);
+      if (overtaken()) return;
+      return ok ? _connect(_cloudServer) : _askServer(notFound: true);
+    }
+    if (mode == 'local' && url != null) {
+      // The laptop may have a new address today, so look for it before giving up.
+      final found = await isWattWise(url) ? url : await findServer();
+      if (overtaken()) return;
+      return found != null ? _use(found) : _askServer(notFound: true);
+    }
     // When the web build is served by our own backend, use the same address.
     if (url == null && kIsWeb && Uri.base.scheme.startsWith('http')) url = Uri.base.origin;
     // Use the saved address if the server answers there (for example the laptop during the
@@ -124,28 +152,20 @@ class _RootPageState extends State<RootPage> {
       await _save(url);
     }
     if (url != null && (kIsWeb || await isWattWise(url))) {
-      _connect(url);
+      if (!overtaken()) _connect(url);
       return;
     }
     // The online server may be asleep (free plan), so wait for it to wake up.
     if (url != _cloudServer && await waitForWattWise(_cloudServer)) {
-      _connect(_cloudServer);
+      if (!overtaken()) _connect(_cloudServer);
       return;
     }
-    await _searchAndConnect();
-  }
-
-  /// Looks for the laptop on the Wi-Fi (silently, behind the splash). If it is not found, asks the user.
-  Future<void> _searchAndConnect() async {
-    if (!mounted) return;
-    final url = await findServer();
-    if (!mounted) return;
-    if (url == null) {
-      _askServer(notFound: true);
-      return;
-    }
-    await _save(url);
-    _connect(url);
+    if (overtaken()) return;
+    final found = await findServer();
+    if (overtaken()) return;
+    if (found == null) return _askServer(notFound: true);
+    await _save(found);
+    _connect(found);
   }
 
   Future<void> _save(String url) async {
@@ -153,13 +173,22 @@ class _RootPageState extends State<RootPage> {
     await prefs.setString(_urlKey, url);
   }
 
+  /// The owner chose this server: remember it as their choice and connect.
+  Future<void> _use(String url) async {
+    choice++;
+    final prefs = await SharedPreferences.getInstance();
+    await _save(url);
+    await prefs.setString(_modeKey, url == _cloudServer ? 'online' : 'local');
+    if (isLocalUrl(url)) await prefs.setString(_localKey, url);
+    await _connect(url);
+  }
+
   Future<void> _scanQr() async {
     final url = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const ScanScreen()));
     if (!mounted) return;
     // No code scanned ("type the address instead", or back): show the address sheet again.
     if (url == null) return _askServer(notFound: api == null);
-    await _save(url);
-    _connect(url);
+    await _use(cleanServerUrl(url) ?? url);
   }
 
   Future<void> _connect(String url) async {
@@ -174,6 +203,10 @@ class _RootPageState extends State<RootPage> {
         controlKey: (prefs.getString(_controlKey) ?? '').isNotEmpty ? prefs.getString(_controlKey)! : _builtInControlKey,
       );
       st = null;
+      connectionError = null;
+      // The new server gets its own chances before we ask again.
+      failedTries = 0;
+      askedAfterFailures = false;
     });
     timer?.cancel();
     _refresh();
@@ -191,9 +224,12 @@ class _RootPageState extends State<RootPage> {
   }
 
   Future<void> _askServer({bool notFound = false}) async {
+    if (asking) return;
+    asking = true;
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
-    final choice = await showModalBottomSheet<String>(
+    final saved = prefs.getString(_urlKey) ?? '';
+    final picked = await showModalBottomSheet<String>(
       context: context,
       isDismissible: api != null,
       enableDrag: api != null,
@@ -201,17 +237,23 @@ class _RootPageState extends State<RootPage> {
       backgroundColor: Colors.white,
       barrierColor: api == null ? Colors.transparent : const Color(0x8C0E1A15),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (c) => ServerSheet(notFound: notFound, initial: prefs.getString(_urlKey) ?? '', cloud: _cloudServer, scan: _choiceScan, search: _choiceSearch),
+      builder: (c) => ServerSheet(
+        notFound: notFound,
+        current: api?.baseUrl,
+        cloud: _cloudServer,
+        lastLocal: prefs.getString(_localKey) ?? (isLocalUrl(saved) ? saved : ''),
+        scan: _choiceScan,
+      ),
     );
-    if (choice == null || choice.isEmpty) {
+    asking = false;
+    if (!mounted) return;
+    if (picked == null) {
       // Still on the splash with no server: ask again, otherwise there is nothing to tap.
       if (st == null && api == null) return _askServer(notFound: notFound);
       return;
     }
-    if (choice == _choiceSearch) return _searchAndConnect();
-    if (choice == _choiceScan) return _scanQr();
-    await _save(choice);
-    _connect(choice);
+    if (picked == _choiceScan) return _scanQr();
+    await _use(picked);
   }
 
   Future<void> _refresh() async {
@@ -220,11 +262,13 @@ class _RootPageState extends State<RootPage> {
     refreshing = true;
     try {
       final s = await a.getState();
+      if (a != api) return; // the server was changed while this answer was on its way
       if (mounted) setState(() { st = s; connectionError = null; failedTries = 0; });
       liveState.value = s;
       await Notifier.instance.handleState(s);
       _onNotificationOpened();
     } catch (e) {
+      if (a != api) return;
       if (mounted) setState(() => connectionError = 'تعذّر الوصول إلى الخادم (${a.baseUrl}).');
       // Still on the splash and the server keeps failing: ask once, quietly retrying meanwhile.
       failedTries++;
@@ -275,7 +319,17 @@ class _RootPageState extends State<RootPage> {
     // Until the first state arrives, only the splash shows. The search and connection run
     // silently behind it, and the app fades in as soon as the server answers.
     final Widget page = (s == null || a == null || !splashMinDone)
-        ? const SplashView(key: ValueKey('splash'))
+        ? Stack(key: const ValueKey('splash'), fit: StackFit.expand, children: [
+            const SplashView(),
+            if (splashSlow)
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: SafeArea(
+                  minimum: const EdgeInsets.only(bottom: 24),
+                  child: WWButton('غيّر السيرفر', _askServer, kind: BtnKind.outline, height: 44, icon: Icons.dns_outlined),
+                ),
+              ),
+          ])
         : _app(s, a);
     return AnimatedSwitcher(duration: const Duration(milliseconds: 450), child: page);
   }
@@ -315,7 +369,11 @@ class _RootPageState extends State<RootPage> {
       body: SafeArea(
         bottom: false,
         child: Column(children: [
-          _Header(siteName: '${s['site_name']}', lab: a.site == 'lab'),
+          _Header(
+            siteName: '${s['site_name']}',
+            lab: a.site == 'lab',
+            server: ServerButton(url: a.baseUrl, offline: connectionError != null, onTap: _askServer),
+          ),
           Expanded(child: body),
         ]),
       ),
@@ -326,7 +384,8 @@ class _RootPageState extends State<RootPage> {
 
 /// Logo, the site's name and "WattWise". A small badge in lab mode.
 class _Header extends StatelessWidget {
-  const _Header({required this.siteName, required this.lab});
+  const _Header({required this.siteName, required this.lab, required this.server});
+  final Widget server; // where the app is connected; tap to change it
   final String siteName;
   final bool lab;
 
@@ -350,7 +409,8 @@ class _Header extends StatelessWidget {
                 const Text('WattWise', textDirection: TextDirection.ltr, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, height: 1.25, letterSpacing: -0.2)),
               ]),
             ),
-            if (lab) const Pill('وضع المختبر', icon: Icons.science_outlined),
+            if (lab) ...[const Icon(Icons.science_outlined, size: 20, color: WW.accentInk, semanticLabel: 'وضع المختبر'), const SizedBox(width: 10)],
+            server,
           ]),
         ),
       );
@@ -422,111 +482,6 @@ class _TabBar extends StatelessWidget {
             ),
           ),
       ]),
-    );
-  }
-}
-
-/// "Can't reach the server": online server, scan the QR, search the Wi-Fi again, or type the address.
-class ServerSheet extends StatefulWidget {
-  const ServerSheet({super.key, required this.notFound, required this.initial, required this.cloud, required this.scan, required this.search});
-  final bool notFound;
-  final String initial, cloud, scan, search;
-
-  @override
-  State<ServerSheet> createState() => _ServerSheetState();
-}
-
-class _ServerSheetState extends State<ServerSheet> {
-  late final ctrl = TextEditingController(text: widget.initial);
-
-  @override
-  void dispose() {
-    ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    Widget option(String label, IconData icon, String value, {bool dark = false}) => Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Material(
-            color: dark ? WW.ink : Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: dark ? BorderSide.none : const BorderSide(color: WW.line)),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => Navigator.pop(context, value),
-              child: SizedBox(
-                height: 56,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(children: [
-                    Icon(icon, size: 20, color: dark ? Colors.white : WW.ink),
-                    const SizedBox(width: 12),
-                    Expanded(
-                        child: Text(label,
-                            style: TextStyle(fontSize: 16, fontWeight: dark ? FontWeight.w700 : FontWeight.w600, color: dark ? Colors.white : WW.ink))),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-        );
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Center(child: Container(width: 40, height: 5, decoration: BoxDecoration(color: const Color(0xFFDCDCE3), borderRadius: BorderRadius.circular(3)))),
-            const SizedBox(height: 14),
-            Row(children: [
-              IconTile(
-                  icon: widget.notFound ? Icons.wifi_off_rounded : Icons.dns_outlined,
-                  bg: widget.notFound ? WW.redBg : WW.accentBg,
-                  fg: widget.notFound ? WW.red : WW.ink,
-                  size: 44,
-                  iconSize: 22,
-                  radius: 14),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(widget.notFound ? 'تعذّر الوصول إلى الخادم' : 'أين الخادم؟', style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
-                  const Text('اختر طريقة للاتصال:', style: TextStyle(fontSize: 14, color: WW.sub)),
-                ]),
-              ),
-            ]),
-            const SizedBox(height: 14),
-            option('استخدم الخادم على الإنترنت', Icons.cloud_outlined, widget.cloud, dark: true),
-            option('امسح رمز QR من لوحة التحكم', Icons.qr_code_2_rounded, widget.scan),
-            option('ابحث مجددًا في شبكة Wi-Fi', Icons.wifi_rounded, widget.search),
-            const SizedBox(height: 6),
-            const Row(children: [
-              Expanded(child: Divider(color: WW.line)),
-              Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('أو', style: TextStyle(fontSize: 13, color: WW.sub))),
-              Expanded(child: Divider(color: WW.line)),
-            ]),
-            const SizedBox(height: 6),
-            const Text('اكتب عنوان الخادم', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 6),
-            Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: ctrl,
-                  textDirection: TextDirection.ltr,
-                  keyboardType: TextInputType.url,
-                  decoration: wwField('http://192.168.1.10:8000'),
-                  onSubmitted: (v) => Navigator.pop(context, v.trim()),
-                ),
-              ),
-              const SizedBox(width: 8),
-              WWButton('اتصل', () => Navigator.pop(context, ctrl.text.trim()), height: 52, radius: 14),
-            ]),
-            const SizedBox(height: 6),
-            const Text('تجده على شاشة الحاسوب الذي يشغّل WattWise.', style: TextStyle(fontSize: 12.5, color: WW.sub)),
-          ]),
-        ),
-      ),
     );
   }
 }

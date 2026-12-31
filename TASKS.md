@@ -126,3 +126,5 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [x] Supabase keep-alive GitHub Action (daily): merged to main, 2 repo secrets added, first manual run on 14.12 succeeded ("Supabase answered")
 - [x] Chat: the + button sends a bill (camera, gallery, PDF) and WattWise answers with its analysis (before, + only started a new chat). Tested with a fake model, in the Flutter widget tests and in a browser
 - [ ] Chat bill reading checked with a real bill on the live server and on the phone
+- [x] App: button in the header shows the server in use (online / local) and changes it; the choice is saved and never switched silently. Flutter tests
+- [ ] Finding the laptop by itself on a real Wi-Fi with an iPhone

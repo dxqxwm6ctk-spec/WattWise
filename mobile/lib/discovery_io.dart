@@ -41,3 +41,31 @@ Future<String?> listenForAnnouncement(Duration timeout) async {
   sock.close();
   return url;
 }
+
+/// Addresses on the phone's own Wi-Fi network where something listens on port 8000.
+/// Only private home-style networks (x.y.z.1 to x.y.z.254), never the mobile network.
+Future<List<String>> openAddresses() async {
+  final mobile = RegExp(r'^(pdp_ip|rmnet|ccmni|utun|ipsec|tun)');
+  final private = RegExp(r'^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)');
+  final open = <String>[];
+  try {
+    final nets = <String>{
+      for (final card in await NetworkInterface.list(type: InternetAddressType.IPv4))
+        if (!mobile.hasMatch(card.name))
+          for (final a in card.addresses)
+            if (private.hasMatch(a.address)) a.address.substring(0, a.address.lastIndexOf('.')),
+    };
+    for (final net in nets) {
+      await Future.wait([
+        for (var i = 1; i < 255; i++)
+          Socket.connect('$net.$i', 8000, timeout: const Duration(milliseconds: 1200)).then((s) {
+            s.destroy();
+            open.add('http://$net.$i:8000');
+          }).catchError((_) {}),
+      ]);
+    }
+  } catch (_) {
+    // No network list on this phone: the other ways still work.
+  }
+  return open;
+}
