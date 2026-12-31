@@ -6,8 +6,13 @@
 // plans wait for "نعم، نفّذ", and the server checks every item again (Policy Guard).
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, PlatformException;
+import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
 import 'package:material_ui/material_ui.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -47,6 +52,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   String brain = 'rules'; // llm = Claude answers; rules = offline answers
   bool loaded = false;
   bool thinking = false; // waiting for WattWise's answer
+  bool reading = false; // ... about an attached bill (takes longer)
   Timer? timer;
   String _seen = ''; // pending approval + newest alert, to reload when the agent writes
 
@@ -59,6 +65,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   void initState() {
     super.initState();
     _load();
+    _recoverPhoto();
     // The agent may write on its own (a new approval or warning): check now and then.
     timer = Timer.periodic(const Duration(seconds: 8), (_) => _load());
   }
@@ -114,6 +121,92 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
     thinking = false;
     await _load();
+  }
+
+  // ---------- attach a bill: camera, gallery or a PDF ----------
+
+  static const maxFileBytes = 3500000; // same limit as the server
+
+  /// The + button: choose where the bill comes from.
+  Future<void> _attach() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.white,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('أرسل فاتورة الكهربا', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 2),
+          const Text('بقرأها مرة وحدة وما بحفظها.', style: TextStyle(fontSize: 13, color: WW.sub)),
+          const SizedBox(height: 8),
+          for (final (id, icon, label) in const [
+            ('camera', Icons.photo_camera_outlined, 'صوّر الفاتورة'),
+            ('gallery', Icons.image_outlined, 'صورة من المعرض'),
+            ('file', Icons.picture_as_pdf_outlined, 'ملف PDF أو صورة من الملفات'),
+          ])
+            ListTile(
+              leading: IconTile(icon: icon, bg: WW.accentBg, fg: WW.accentInk, size: 36, iconSize: 20, radius: 11),
+              title: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              onTap: () => Navigator.pop(c, id),
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    try {
+      final XFile? file;
+      if (choice == 'file') {
+        file = await openFile(acceptedTypeGroups: const [
+          XTypeGroup(
+            label: 'PDF / image',
+            extensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+            mimeTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
+            uniformTypeIdentifiers: ['com.adobe.pdf', 'public.jpeg', 'public.png', 'org.webmproject.webp'],
+          ),
+        ]);
+      } else {
+        // The phone shrinks the photo (max 1600 px, JPEG) so it uploads fast on a hotspot.
+        file = await ImagePicker().pickImage(
+            source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery, maxWidth: 1600, maxHeight: 1600, imageQuality: 85);
+      }
+      if (file != null) await sendFile(await file.readAsBytes());
+    } on PlatformException {
+      if (mounted) wwSnack(context, 'تعذّر فتح الكاميرا أو الملفات. اسمح للتطبيق باستخدامها من إعدادات الهاتف.');
+    }
+  }
+
+  /// Android may close the app while the camera is open. The photo is not lost: ask for it at start-up.
+  Future<void> _recoverPhoto() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final lost = await ImagePicker().retrieveLostData();
+      if (lost.file != null && mounted) await sendFile(await lost.file!.readAsBytes());
+    } catch (_) {
+      // Nothing to recover.
+    }
+  }
+
+  Future<void> sendFile(Uint8List bytes) async {
+    if (thinking || !mounted) return;
+    if (bytes.length > maxFileBytes) {
+      wwSnack(context, 'الملف كبير جدًا (الحد 3.5 ميغا). صوّر الفاتورة بدلًا منه.');
+      return;
+    }
+    setState(() {
+      thinking = reading = true;
+      messages = [...messages, {'id': 'local', 'role': 'user', 'kind': 'file', 'text': 'أرسلت فاتورة', 'data': {}, 'suggestions': []}];
+    });
+    try {
+      await widget.api.chatFile(base64Encode(bytes));
+    } on ApiException catch (e) {
+      if (mounted) wwSnack(context, e.message);
+    } catch (_) {
+      if (mounted) wwSnack(context, 'تعذّر الوصول إلى الخادم. جرّب مرة ثانية.');
+    }
+    thinking = reading = false;
+    await _load();
+    if (mounted) setState(() {});
   }
 
   Future<void> _plan(int id, bool yes) async {
@@ -203,7 +296,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 reverse: true, // newest at the bottom, like a messaging app
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                 children: [
-                  if (thinking) const _Typing(),
+                  if (thinking) _Typing(text: reading ? 'عم بقرأ الفاتورة، ممكن تاخذ دقيقة…' : 'عم بفكّر…'),
                   for (final w in live.reversed) _AgentRow(child: w),
                   for (final m in messages.reversed) _message(m),
                 ],
@@ -217,13 +310,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
         onSend: () => send(input.text),
         onChip: send,
         onMic: toggleMic,
+        onAttach: _attach,
         onNew: messages.isEmpty ? null : _newChat,
       ),
     ]);
   }
 
   Widget _message(Map<String, dynamic> m) {
-    if (m['role'] == 'user') return Padding(padding: const EdgeInsets.only(top: 14), child: _UserBubble(text: '${m['text']}'));
+    if (m['role'] == 'user') return Padding(padding: const EdgeInsets.only(top: 14), child: _UserBubble(text: '${m['text']}', file: m['kind'] == 'file'));
     final data = (m['data'] as Map?)?.cast<String, dynamic>() ?? const {};
     final id = '${m['id']}';
     final num = int.tryParse(id.substring(1)) ?? 0;
@@ -312,8 +406,30 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ]),
           ),
         ];
+      case 'bill':
+        List<String> list(String key) => ((data[key] as List?) ?? const []).map((x) => '$x').toList();
+        return [
+          const SizedBox(height: 8),
+          _Card(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('تحليل الفاتورة', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: WW.accentInk)),
+              for (final x in [...list('explanation'), ...list('checks')])
+                Padding(padding: const EdgeInsets.only(top: 6), child: Text('• $x', style: const TextStyle(fontSize: 13.5, height: 1.6, color: WW.body))),
+              for (final x in list('ideas'))
+                Padding(padding: const EdgeInsets.only(top: 6), child: Text('• $x', style: const TextStyle(fontSize: 13.5, height: 1.6, color: WW.green))),
+              const SizedBox(height: 8),
+              Text('${data['note'] ?? ''} الملف لم يُحفظ.', style: const TextStyle(fontSize: 11.5, color: WW.sub)),
+            ]),
+          ),
+        ];
       default:
-        return const [];
+        return [
+          if (data['open_bill'] == true)
+            TextButton(
+              onPressed: widget.onOpenBill,
+              child: const Text('أدخل الأرقام يدويًا', style: TextStyle(fontWeight: FontWeight.w700, color: WW.accentInk)),
+            ),
+        ];
     }
   }
 }
@@ -482,8 +598,9 @@ class _AgentRow extends StatelessWidget {
 }
 
 class _UserBubble extends StatelessWidget {
-  const _UserBubble({required this.text});
+  const _UserBubble({required this.text, this.file = false});
   final String text;
+  final bool file; // an attached bill
 
   @override
   Widget build(BuildContext context) => Align(
@@ -501,23 +618,27 @@ class _UserBubble extends StatelessWidget {
                 bottomEnd: Radius.circular(6),
               ),
             ),
-            child: Text(text, style: const TextStyle(fontSize: 15, height: 1.5)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (file) ...[const Icon(Icons.receipt_long_outlined, size: 18, color: WW.accentInk), const SizedBox(width: 6)],
+              Flexible(child: Text(text, style: const TextStyle(fontSize: 15, height: 1.5))),
+            ]),
           ),
         ),
       );
 }
 
 class _Typing extends StatelessWidget {
-  const _Typing();
+  const _Typing({required this.text});
+  final String text;
 
   @override
-  Widget build(BuildContext context) => const _AgentRow(
+  Widget build(BuildContext context) => _AgentRow(
         child: Padding(
-          padding: EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.only(top: 6),
           child: Row(children: [
-            PulseDot(color: WW.accentDeep),
-            SizedBox(width: 8),
-            Text('عم بفكّر…', style: TextStyle(fontSize: 14, color: WW.sub)),
+            const PulseDot(color: WW.accentDeep),
+            const SizedBox(width: 8),
+            Text(text, style: const TextStyle(fontSize: 14, color: WW.sub)),
           ]),
         ),
       );
@@ -757,12 +878,13 @@ class _Composer extends StatelessWidget {
     required this.onSend,
     required this.onChip,
     required this.onMic,
+    required this.onAttach,
     required this.onNew,
   });
   final TextEditingController controller;
   final List<String> chips;
   final bool listening, busy;
-  final VoidCallback onSend, onMic;
+  final VoidCallback onSend, onMic, onAttach;
   final ValueChanged<String> onChip;
   final VoidCallback? onNew;
 
@@ -770,7 +892,7 @@ class _Composer extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (chips.isNotEmpty)
+          if (chips.isNotEmpty || onNew != null)
             SizedBox(
               height: 42,
               child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.only(bottom: 8), children: [
@@ -787,6 +909,17 @@ class _Composer extends StatelessWidget {
                       visualDensity: VisualDensity.compact,
                     ),
                   ),
+                if (onNew != null)
+                  ActionChip(
+                    avatar: const Icon(Icons.edit_square, size: 16, color: WW.body),
+                    label: const Text('محادثة جديدة'),
+                    onPressed: busy ? null : onNew,
+                    backgroundColor: Colors.white,
+                    labelStyle: const TextStyle(fontSize: 13, color: WW.body, fontFamily: WW.font),
+                    side: const BorderSide(color: WW.field),
+                    shape: const StadiumBorder(),
+                    visualDensity: VisualDensity.compact,
+                  ),
               ]),
             ),
           Container(
@@ -799,8 +932,8 @@ class _Composer extends StatelessWidget {
             ),
             child: Row(children: [
               IconButton(
-                tooltip: 'محادثة جديدة',
-                onPressed: onNew,
+                tooltip: 'أرفق فاتورة',
+                onPressed: busy ? null : onAttach,
                 icon: const Icon(Icons.add_rounded, size: 22),
                 color: WW.body,
               ),

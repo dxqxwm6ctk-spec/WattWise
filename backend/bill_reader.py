@@ -1,7 +1,7 @@
-"""Read a photo of an electricity bill, or bill numbers typed by hand.
+"""Read a photo or PDF of an electricity bill, or bill numbers typed by hand.
 
 Two ways in:
-  1. Photo  -> Claude (vision) reads the numbers printed on the bill and writes
+  1. Photo or PDF -> Claude (vision) reads the numbers printed on the bill and writes
                a short Arabic explanation. Needs ANTHROPIC_API_KEY in .env.
   2. Manual -> the owner types kWh, days and the amount. Works offline, no key.
 
@@ -21,17 +21,19 @@ import base64
 import binascii
 import calendar
 import datetime as dt
+import io
 import time
 
 from backend import billing, config, db, llm, state
 from backend.actions import ActionError, require_site
 
-# What the photo really is, from its first bytes (we do not trust the file name).
+# What the file really is, from its first bytes (we do not trust the file name).
 _MAGIC = [
     (b"\xff\xd8\xff", "image/jpeg"),
     (b"\x89PNG\r\n\x1a\n", "image/png"),
     (b"GIF87a", "image/gif"),
     (b"GIF89a", "image/gif"),
+    (b"%PDF-", "application/pdf"),
 ]
 
 
@@ -47,7 +49,7 @@ def _media_type(raw: bytes) -> str | None:
 # ---------------- what we ask the model ----------------
 
 READ_SYSTEM = (
-    "You read photos of Jordanian household electricity bills for WattWise, an energy-saving assistant. "
+    "You read photos and PDF files of Jordanian household electricity bills for WattWise, an energy-saving assistant. "
     "Copy only the numbers that are printed on the bill: consumption in kWh, the billing period, the amount in JOD, "
     "the tariff tiers (شرائح) with their kWh and price, and other charges. If a number is not clearly visible, use null. "
     "Never guess or invent a number. Never write the customer's name, address, account number, subscription number "
@@ -113,6 +115,21 @@ def _days_between(a, b) -> int | None:
     except ValueError:
         return None
     return d if 1 <= d <= 120 else None
+
+
+def _check_pdf(raw: bytes) -> None:
+    """Refuse a locked, broken or long PDF before it costs money (every page is billed)."""
+    from pypdf import PdfReader
+    try:
+        pdf = PdfReader(io.BytesIO(raw))
+        locked = pdf.is_encrypted
+        pages = 0 if locked else len(pdf.pages)
+    except Exception:   # pypdf raises many kinds of errors on a damaged file
+        raise ActionError("تعذّر فتح ملف PDF. جرّب صورة للفاتورة بدلًا منه.")
+    if locked:
+        raise ActionError("ملف PDF محمي بكلمة سر. أرسل نسخة غير محمية أو صورة للفاتورة.")
+    if pages > config.BILL_PDF_MAX_PAGES:
+        raise ActionError(f"في الملف {pages} صفحة، والحد {config.BILL_PDF_MAX_PAGES}. أرسل صفحة الفاتورة وحدها أو صورة لها.")
 
 
 # ---------------- the analysis the code does ----------------
@@ -245,12 +262,14 @@ def from_photo(conn, site: str, image_b64: str) -> dict:
     try:
         raw = base64.b64decode(image_b64, validate=True)
     except (binascii.Error, ValueError):
-        raise ActionError("لم تصل الصورة بشكل صحيح. حاول مجددًا.")
+        raise ActionError("لم يصل الملف بشكل صحيح. حاول مجددًا.")
     if len(raw) > config.BILL_PHOTO_MAX_BYTES:
-        raise ActionError("الصورة كبيرة جدًا. صوّرها من مسافة أقرب أو اختر صورة أصغر.")
+        raise ActionError("الملف كبير جدًا. اختر صورة أو ملفًا أصغر.")
     media_type = _media_type(raw)
     if not media_type:
-        raise ActionError("يجب أن يكون الملف صورة (JPG أو PNG أو WEBP).")
+        raise ActionError("أرسل صورة (JPG أو PNG أو WEBP) أو ملف PDF.")
+    if media_type == "application/pdf":
+        _check_pdf(raw)
 
     provider = llm.get_provider()
     if provider is None or not llm.available(conn):
@@ -259,6 +278,8 @@ def from_photo(conn, site: str, image_b64: str) -> dict:
     try:
         data, run = provider.read_image(READ_SYSTEM, READ_PROMPT, base64.b64encode(raw).decode(), media_type,
                                         READ_SCHEMA)
+    except llm.BadFileError:
+        return {"needs_manual": True, "message": "لم نتمكن من قراءة هذا الملف. جرّب صورة أوضح، أو أدخل أرقام الفاتورة يدويًا."}
     except llm.ProviderError:
         llm.mark_down()
         return {"needs_manual": True, "message": "تعذّرت قراءة الصورة الآن (مشكلة اتصال أو خطأ). أدخل أرقام الفاتورة يدويًا."}

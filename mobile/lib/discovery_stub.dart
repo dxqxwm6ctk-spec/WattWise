@@ -3,4 +3,6 @@
 
 List<String> fixedCandidates() => const [];
 
+Future<List<String>> openAddresses() async => const [];
+
 Future<String?> listenForAnnouncement(Duration timeout) async => null;

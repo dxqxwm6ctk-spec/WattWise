@@ -7,6 +7,7 @@ const esc = WW.esc;
 let st = null;            // latest state (numbers, pending approval)
 let chat = { messages: [], starters: [] };
 let thinking = false;
+let reading = false;      // thinking about an attached bill (a photo takes longer)
 let seen = '';            // pending approval + newest alert: reload the chat when the agent writes
 
 const SITES = [['home', 'البيت'], ['building', 'المبنى (١٠ غرف)'], ['lab', 'المختبر']];
@@ -19,6 +20,7 @@ const ICONS = {
   report: '<path d="M4 19V5M4 19h16M8 15l4-4 3 3 5-6"/>',
 };
 const SPARK = '<svg viewBox="0 0 24 24"><path d="M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.6-2.4-6.4-7-7 4.6-.6 6.4-2.4 7-7z"/><path d="M19 15c.3 1.8 1 2.6 2.8 2.8-1.8.3-2.5 1-2.8 2.8-.3-1.8-1-2.5-2.8-2.8 1.8-.2 2.5-1 2.8-2.8z"/></svg>';
+const CLIP = '<svg class="clip" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>';
 // WattWise mark: lavender house with a bolt (same as the app icon).
 const MARK = '<svg viewBox="0 0 24 24" fill="none" stroke="#A9A4F7" stroke-width="1.8" stroke-linejoin="round"><path d="M5.5 10.5 12 5l6.5 5.5V18a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/><path d="M13 8.5 10.3 13h1.9l-.8 3.5L14 12h-1.9z" fill="#A9A4F7" stroke-width=".8"/></svg>';
 
@@ -54,6 +56,17 @@ async function send(text) {
   renderMsgs();
   try { await WW.post('/chat', { text }); } catch (e) { toast(e.message); }
   thinking = false;
+  await loadChat();
+}
+
+// The + button: a photo or PDF of the bill. The server reads it once and never saves it.
+async function sendFile(file) {
+  if (thinking) return;
+  thinking = reading = true;
+  chat.messages.push({ id: 'local', role: 'user', kind: 'file', text: 'أرسلت فاتورة', data: {}, suggestions: [] });
+  renderMsgs();
+  try { await WW.post('/chat/file', { file_b64: await WW.fileData(file) }); } catch (e) { toast(e.message); }
+  thinking = reading = false;
   await loadChat();
 }
 
@@ -119,8 +132,13 @@ function extra(m) {
     case 'report':
       return `<div class="box"><a href="${esc(d.html.slice(1))}" target="_blank" rel="noopener">افتح تقرير التوفير</a> ·
         <a href="${esc(d.txt.slice(1))}">نزّل التقرير الأسبوعي (نص)</a></div>`;
+    case 'bill':
+      return `<div class="box"><div class="box-h">تحليل الفاتورة</div><ul class="bill-list">
+        ${[...d.explanation, ...d.checks].map(x => `<li>${esc(x)}</li>`).join('')}
+        ${d.ideas.map(x => `<li class="idea">${esc(x)}</li>`).join('')}</ul>
+        <div class="note">${esc(d.note)} الملف لم يُحفظ.</div></div>`;
     default:
-      return '';
+      return d.open_bill ? `<a class="btn btn-quiet btn-sm" href="index.html?site=${WW.site}#more-analyst">أدخل الأرقام يدويًا</a>` : '';
   }
 }
 
@@ -169,11 +187,11 @@ function renderMsgs() {
         <span class="ic"><svg viewBox="0 0 24 24">${ICONS[s.icon] || ICONS.bolt}</svg></span><b>${esc(s.title)}</b><small>${esc(s.sub)}</small></button>`).join('')}</div>`;
   } else {
     html = msgs.map(m => {
-      if (m.role === 'user') return `<div class="me">${esc(m.text)}</div>`;
+      if (m.role === 'user') return `<div class="me">${m.kind === 'file' ? CLIP : ''}${esc(m.text)}</div>`;
       if (m.kind === 'approval') return approvalMsg(m);
       if (m.kind === 'alert') return alertMsg(m);
       return avatarRow(`<p>${esc(m.text)}</p>${extra(m)}`);
-    }).join('') + (thinking ? avatarRow('<div class="typing"><i></i>عم بفكّر…</div>') : '');
+    }).join('') + (thinking ? avatarRow(`<div class="typing"><i></i>${reading ? 'عم بقرأ الفاتورة، ممكن تاخذ دقيقة…' : 'عم بفكّر…'}</div>`) : '');
   }
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   WW.render(box, html);
@@ -218,6 +236,7 @@ async function act(fn) {
 WW.onAction({
   say: d => send(d.text),
   mic: () => listen(),
+  attach: () => { if (!thinking) $('chat-file').click(); },
   'new-chat': () => act(() => WW.post('/chat/new')),
   'plan-yes': d => act(() => WW.post(`/chat/${d.id}/confirm`)),
   'plan-no': d => act(() => WW.post(`/chat/${d.id}/cancel`)),
@@ -233,6 +252,12 @@ WW.onAction({
 $('chat-form').addEventListener('submit', ev => { ev.preventDefault(); send($('chat-text').value); });
 $('chat-text').addEventListener('keydown', ev => {
   if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); send($('chat-text').value); }
+});
+
+$('chat-file').addEventListener('change', ev => {
+  const file = ev.target.files[0];
+  ev.target.value = '';          // so the same file can be picked again
+  if (file) sendFile(file);
 });
 
 renderSites();

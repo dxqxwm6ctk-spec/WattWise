@@ -124,3 +124,7 @@ Tick only what is verified working. Deadlines: Phase 1 proposal 30.11, prototype
 - [x] Phone app schedule: after "راجع الجدول" the review card with "أكّد واحفظ" was below the screen (hidden behind the bottom bar); it now scrolls into view, and after saving the list scrolls into view. Checked in a Flutter web build with Playwright (preview -> confirm -> saved)
 - [x] Supabase backup live on Render: keys added, PR #47 merged; verified in the lab on 14.12: lamp turned off, Render restarted, lamp stayed off and the audit log came back (this was the "lamp turns itself back on" bug: Render wiped the SQLite file on restart)
 - [x] Supabase keep-alive GitHub Action (daily): merged to main, 2 repo secrets added, first manual run on 14.12 succeeded ("Supabase answered")
+- [x] Chat: the + button sends a bill (camera, gallery, PDF) and WattWise answers with its analysis (before, + only started a new chat). Tested with a fake model, in the Flutter widget tests and in a browser
+- [ ] Chat bill reading checked with a real bill on the live server and on the phone
+- [x] App: button in the header shows the server in use (online / local) and changes it; the choice is saved and never switched silently. Flutter tests
+- [ ] Finding the laptop by itself on a real Wi-Fi with an iPhone

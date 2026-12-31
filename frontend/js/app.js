@@ -493,7 +493,7 @@ function billCard() {
     bn.amount_jod != null && `${fmt(bn.amount_jod, 2)} دينار`,
   ].filter(Boolean).map(x => `<span style="padding:4px 10px;border-radius:999px;background:#F5F5F7;font-size:12.5px;font-weight:600">${esc(x)}</span>`).join('');
   const pick = (id, label, cap) => `<label class="btn-line" style="flex:1;height:48px;border-radius:16px;border-color:#0B0B0F;font-size:14px;display:grid;place-items:center;cursor:pointer;${noPhoto || b.busy ? 'opacity:.45;pointer-events:none' : ''}">
-      ${label}<input id="${id}" type="file" accept="image/*" ${cap ? 'capture="environment"' : ''} hidden></label>`;
+      ${label}<input id="${id}" type="file" ${cap ? 'accept="image/*" capture="environment"' : 'accept="image/*,application/pdf"'} hidden></label>`;
   const manual = !(b.manual || noPhoto) ? '' : `<div style="display:flex;flex-direction:column;gap:8px">
       <input id="bill-kwh" inputmode="decimal" value="${esc(b.kwh)}" placeholder="الاستهلاك (ك.و.س)" aria-label="الاستهلاك بالكيلوواط ساعة" style="${field}">
       <div style="display:flex;gap:8px">
@@ -510,7 +510,7 @@ function billCard() {
   return `
     <div style="border-radius:22px;background:#FFFFFF;padding:18px;display:flex;flex-direction:column;gap:10px">
       <span class="sub">حلّل فاتورتك من صورة</span>
-      <div style="display:flex;gap:8px">${pick('bill-cam', b.busy ? 'جارٍ القراءة…' : '📷 صوّر الفاتورة', true)}${pick('bill-gal', 'من المعرض', false)}</div>
+      <div style="display:flex;gap:8px">${pick('bill-cam', b.busy ? 'جارٍ القراءة…' : '📷 صوّر الفاتورة', true)}${pick('bill-gal', 'صورة أو PDF', false)}</div>
       ${noPhoto ? `<span style="font-size:12.5px;line-height:1.55;color:#7A4A00">${esc(b.status.reason_ar)}</span>`
         : `<button data-act="bill-toggle-manual" style="background:none;border:none;color:#4A4A55;font-size:13px;text-decoration:underline;cursor:pointer;font-family:inherit">أو أدخل الأرقام يدويًا</button>`}
       ${b.msg ? `<span style="font-size:12.5px;line-height:1.55;color:#7A4A00">${esc(b.msg)}</span>` : ''}

@@ -1,6 +1,8 @@
 """Bill photo / manual bill analysis. No real LLM: a fake provider plays Claude."""
 
 import base64
+import io
+from types import SimpleNamespace
 
 import pytest
 
@@ -93,12 +95,70 @@ def test_budget_spent_means_no_photo_reading(home, monkeypatch):
 
 def test_rejects_non_images_and_huge_files(home, monkeypatch):
     with pytest.raises(ActionError):
-        bill_reader.from_photo(home, "home", base64.b64encode(b"%PDF-1.4 hello").decode())
+        bill_reader.from_photo(home, "home", base64.b64encode(b"just some text").decode())
     with pytest.raises(ActionError):
         bill_reader.from_photo(home, "home", "not base64!!")
     monkeypatch.setattr(config, "BILL_PHOTO_MAX_BYTES", 10)
     with pytest.raises(ActionError):
         bill_reader.from_photo(home, "home", PNG)
+
+
+def pdf(pages=1, password=None):
+    from pypdf import PdfWriter
+    w = PdfWriter()
+    for _ in range(pages):
+        w.add_blank_page(width=200, height=200)
+    if password:
+        w.encrypt(password, algorithm="RC4-128")
+    out = io.BytesIO()
+    w.write(out)
+    return base64.b64encode(out.getvalue()).decode()
+
+
+def test_pdf_bill_is_read(home):
+    fake = FakeVision(bill())
+    llm.set_provider(fake)
+    r = bill_reader.from_photo(home, "home", "data:application/pdf;base64," + pdf())
+    assert fake.calls == ["application/pdf"] and r["bill"]["kwh"] == 450
+
+
+@pytest.mark.parametrize("data", [pdf(pages=config.BILL_PDF_MAX_PAGES + 1), pdf(password="x"),
+                                  base64.b64encode(b"%PDF-1.4 broken").decode()])
+def test_long_locked_or_broken_pdf_never_reaches_the_model(home, data):
+    fake = FakeVision(bill())
+    llm.set_provider(fake)
+    with pytest.raises(ActionError):
+        bill_reader.from_photo(home, "home", data)
+    assert fake.calls == []
+
+
+def test_one_bad_file_does_not_switch_claude_off(home):
+    llm.set_provider(FakeVision(error=llm.BadFileError("bad_file")))
+    assert bill_reader.from_photo(home, "home", PNG)["needs_manual"]
+    assert llm.available(home)
+
+
+@pytest.mark.parametrize("media_type,block", [("application/pdf", "document"), ("image/jpeg", "image")])
+def test_file_goes_to_claude_in_the_right_block(media_type, block):
+    sent = {}
+
+    class Client:
+        beta = property(lambda self: self)
+        messages = property(lambda self: self)
+
+        def with_options(self, **_):
+            return self
+
+        def create(self, **kw):
+            sent.update(kw)
+            return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text="{}")],
+                                   usage=SimpleNamespace(input_tokens=1, output_tokens=1))
+
+    p = llm.AnthropicProvider("not-a-key", "fake-model")
+    p.client = Client()
+    p.read_image("s", "p", "QUJD", media_type, {})
+    first = sent["messages"][0]["content"][0]
+    assert first == {"type": block, "source": {"type": "base64", "media_type": media_type, "data": "QUJD"}}
 
 
 def test_why_bill_compares_with_the_last_bill(home):

@@ -3,7 +3,9 @@
 // 1. The backend broadcasts {"app": "wattwise", "port": 8000} every 2 seconds on
 //    UDP port 47800. We listen; the sender's address is the laptop.
 // 2. On the Android emulator, the laptop is always at 10.0.2.2, so we also try that.
-// 3. If both fail, the user can scan the QR code shown on the dashboard.
+// 3. iPhones often block that announcement, so we also ask every address on the phone's
+//    own Wi-Fi network (port 8000) if it is WattWise.
+// 4. If all fail, the user can scan the QR code shown on the dashboard.
 
 import 'dart:async';
 import 'dart:convert';
@@ -58,6 +60,11 @@ Future<String?> findServer({Duration timeout = const Duration(seconds: 6)}) asyn
   for (final url in platform.fixedCandidates()) {
     isWattWise(url).then((ok) => offer(ok ? url : null));
   }
+  platform.openAddresses().then((urls) {
+    for (final url in urls) {
+      isWattWise(url).then((ok) => offer(ok ? url : null));
+    }
+  });
   // The UDP announcement from the laptop. Check it really answers before using it.
   platform.listenForAnnouncement(timeout).then((url) async {
     if (url != null && await isWattWise(url)) offer(url);

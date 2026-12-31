@@ -121,6 +121,8 @@ LLM_MAX_TOOL_ROUNDS = 6
 LLM_VISION_TIMEOUT_S = _env_float("LLM_VISION_TIMEOUT_S", 60)
 # Largest photo we accept (bytes, after decoding). The apps shrink photos before sending.
 BILL_PHOTO_MAX_BYTES = int(_env_float("BILL_PHOTO_MAX_BYTES", 3_500_000))
+# A bill is 1 or 2 pages. Longer PDFs are refused because every page costs money.
+BILL_PDF_MAX_PAGES = int(_env_float("BILL_PDF_MAX_PAGES", 5))
 
 
 # Keys for the ONLINE copy (Render). Empty = no check (the local demo on the laptop needs none).

@@ -37,6 +37,10 @@
 .btns .btn { flex: 1; } .btns .btn-primary { flex: 2; }
 .done { font-size: 13px; font-weight: 700; color: var(--good); margin-top: 4px; }
 .gone { font-size: 13px; color: var(--sub); margin-top: 4px; }
+.bill-list { margin: 0; padding-inline-start: 18px; font-size: 14px; color: var(--body); }
+.bill-list li { margin-bottom: 5px; }
+.bill-list .idea { color: var(--good); }
+.me .clip { width: 18px; height: 18px; vertical-align: -4px; margin-inline-end: 6px; fill: none; stroke: var(--acc-ink); stroke-width: 1.8; stroke-linejoin: round; }
 .warn-line { font-weight: 600; color: var(--acc-ink); margin-top: 6px; }
 
 /* the approval that waits for you: dark card, like the phone app */

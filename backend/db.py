@@ -205,7 +205,7 @@ CREATE TABLE IF NOT EXISTS assistant_chat (
     site        TEXT    NOT NULL,
     ts          REAL    NOT NULL,
     role        TEXT    NOT NULL,          -- user / agent
-    kind        TEXT    NOT NULL,          -- text / why / devices / plan / goal / savings / report
+    kind        TEXT    NOT NULL,          -- text / file / bill / why / devices / plan / goal / savings / report
     text        TEXT    NOT NULL,
     data        TEXT                       -- JSON: items, suggestions, plan state
 );

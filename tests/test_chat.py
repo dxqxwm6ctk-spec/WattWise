@@ -4,6 +4,7 @@ import pytest
 
 from backend import actions, chat, db, llm
 from backend.actions import ActionError
+from tests.test_bill_reader import PNG, FakeVision, bill
 from tests.test_flow import conn, make_waste, reading  # noqa: F401  (pytest fixture)
 from tests.test_llm import FakeProvider
 
@@ -187,3 +188,45 @@ def test_claude_failure_falls_back_to_rules(conn):
     llm.set_provider(FakeProvider(error=llm.ProviderError("down")))
     m = chat.say(conn, "home", "شو الشغّال هلّق؟")["messages"][-1]
     assert m["kind"] == "devices"          # the rules answered
+
+
+# ---------- a bill attached in the chat ----------
+
+def test_attached_bill_is_analysed_and_not_stored(conn):
+    actions.ingest(conn, reading(800))
+    llm.set_provider(FakeVision(bill()))
+    msgs = chat.say_file(conn, "home", PNG)["messages"]
+    assert [(m["role"], m["kind"]) for m in msgs] == [("user", "file"), ("agent", "bill")]
+    assert "450" in msgs[1]["text"] and msgs[1]["data"]["checks"]
+    assert PNG[:40] not in str(db.rows(conn.execute("SELECT * FROM assistant_chat")))
+    # A later question ("why is it expensive?") reaches Claude together with the numbers of that bill.
+    seen = [m for m in chat._history_for_model(conn, "home") if "bill_from_file" in m]
+    assert seen[0]["bill_from_file"]["bill"]["kwh"] == 450
+
+
+def test_attached_file_without_claude_offers_the_manual_form(conn):
+    actions.ingest(conn, reading(800))
+    m = chat.say_file(conn, "home", PNG)["messages"][-1]
+    assert m["kind"] == "text" and m["data"]["open_bill"]
+
+
+def test_bad_attachment_leaves_no_message(conn):
+    with pytest.raises(ActionError):
+        chat.say_file(conn, "home", "not base64!!")
+    assert chat.history(conn, "home")["messages"] == []
+
+
+def test_reading_a_bill_does_not_lock_the_database(conn):
+    """The meter keeps sending readings while Claude reads the photo."""
+    actions.ingest(conn, reading(800))
+    conn.commit()
+
+    class Slow(FakeVision):
+        def read_image(self, *a):
+            with db.connect() as other:
+                other.execute("PRAGMA busy_timeout=0")
+                actions.ingest(other, reading(900))
+            return super().read_image(*a)
+
+    llm.set_provider(Slow(bill()))
+    assert chat.say_file(conn, "home", PNG)["messages"][-1]["kind"] == "bill"

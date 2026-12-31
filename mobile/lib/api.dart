@@ -132,6 +132,14 @@ class WattWiseApi {
     return _decode(res);
   }
 
+  /// A bill (photo or PDF) attached in the chat. The server reads it once and never saves it.
+  Future<Map<String, dynamic>> chatFile(String fileB64) async {
+    final res = await http
+        .post(_uri('/chat/file'), headers: _json, body: jsonEncode({'file_b64': fileB64}))
+        .timeout(const Duration(seconds: 130));
+    return _decode(res);
+  }
+
   Future<Map<String, dynamic>> chatNew() => post('/chat/new');
   Future<Map<String, dynamic>> chatConfirm(int msgId) => post('/chat/$msgId/confirm');
   Future<Map<String, dynamic>> chatCancel(int msgId) => post('/chat/$msgId/cancel');

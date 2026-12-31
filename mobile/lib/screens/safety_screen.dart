@@ -3,6 +3,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../server_choice.dart';
 import '../theme.dart';
 
 class SafetyScreen extends StatelessWidget {
@@ -265,15 +266,17 @@ class SafetyScreen extends StatelessWidget {
       const SizedBox(height: 14),
       _siteCard(context),
       const SizedBox(height: 8),
-      Center(
-        child: TextButton(
-          onPressed: onChangeServer,
-          style: TextButton.styleFrom(foregroundColor: WW.sub, minimumSize: const Size(0, 44)),
-          child: Text.rich(TextSpan(children: [
-            const TextSpan(text: 'عنوان الخادم: '),
-            TextSpan(text: api.baseUrl, style: const TextStyle(decoration: TextDecoration.underline)),
-          ]), style: const TextStyle(fontSize: 12.5)),
-        ),
+      WWBox(
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(isLocalUrl(api.baseUrl) ? 'السيرفر: محلي' : 'السيرفر: أونلاين', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              Text(api.baseUrl, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 12.5, color: WW.sub)),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          WWButton('غيّر', onChangeServer, kind: BtnKind.outline, height: 44, radius: 14),
+        ]),
       ),
     ]);
   }

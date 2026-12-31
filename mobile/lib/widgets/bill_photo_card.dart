@@ -7,6 +7,7 @@
 
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -66,7 +67,14 @@ class _BillPhotoCardState extends State<BillPhotoCard> {
 
   Future<void> pick(ImageSource source) async {
     // The phone shrinks the photo (max 1600 px, JPEG) so it uploads fast on a hotspot.
-    final XFile? file = await ImagePicker().pickImage(source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 85);
+    final XFile? file;
+    try {
+      file = await ImagePicker().pickImage(source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 85);
+    } on PlatformException {
+      // No permission, or no camera: say it instead of doing nothing.
+      if (mounted) setState(() => msg = 'تعذّر فتح الكاميرا أو الصور. اسمح للتطبيق باستخدامها من إعدادات الهاتف.');
+      return;
+    }
     if (file == null) return;
     final bytes = await file.readAsBytes();
     await send(() => widget.api.billPhoto(base64Encode(bytes)));
